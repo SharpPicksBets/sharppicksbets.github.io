@@ -29,13 +29,11 @@
 html{-webkit-text-size-adjust:100%;background:#0c1322}
 body{margin:0;background:transparent;color:var(--ink);font:16px/1.5 var(--body);min-height:100vh}
 /* Zoomed-out stadium montage behind everything */
-.bg{position:fixed;inset:-3vh -3vw;z-index:-2;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:28vh;gap:5px;transform:scale(1.25);transform-origin:50% 40%}
-.bg i{display:block;background-size:cover;background-position:center;filter:saturate(.85) brightness(.9)}
-.shade{position:fixed;inset:0;z-index:-1;background:radial-gradient(120% 90% at 50% 0%,rgba(12,19,34,.62) 0%,rgba(12,19,34,.88) 55%,rgba(12,19,34,.96) 100%)}
+.bg{position:fixed;inset:-24px;z-index:-2;background:#0c1322 58% 55%/cover no-repeat;filter:blur(1.5px) saturate(1.15) brightness(1.05);transform:scale(1.18);transform-origin:50% 35%}
+.shade{position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(12,19,34,.10) 0%,rgba(12,19,34,.40) 40%,rgba(12,19,34,.78) 80%,rgba(12,19,34,.88) 100%)}
 @media (prefers-reduced-motion:no-preference){.bg{animation:zoomout 2.6s cubic-bezier(.2,.7,.2,1) forwards}}
-@keyframes zoomout{from{transform:scale(1.25)}to{transform:scale(1)}}
+@keyframes zoomout{from{transform:scale(1.18)}to{transform:scale(1.02)}}
 @media (prefers-reduced-motion:reduce){.bg{transform:none}}
-@media (max-width:560px){.bg{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:22vh}}
 .cred{width:100%;border-collapse:collapse;background:rgba(19,28,46,.92);border:1px solid var(--line);border-radius:16px;overflow:hidden;font-size:14px}
 .cred td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}.cred tr:first-child td{border-top:0}
 .cred a{color:#9cc7ff}.cred small{display:block;color:var(--mute)}
@@ -956,6 +954,14 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding
   "lic": "CC BY-SA 2.0",
   "licurl": "https://creativecommons.org/licenses/by-sa/2.0",
   "page": "https://commons.wikimedia.org/wiki/File:T_Mobile_Arena_The_Strip_Las_Vegas_(29798246202).jpg"
+ },
+ "BG:NIGHT": {
+  "src": "img/night-game.jpg",
+  "venue": "Sanford Stadium (night game, page background)",
+  "artist": "Godawgs80",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sanford_Stadium_at_night.jpg"
  }
 }</script>
 
@@ -1381,11 +1387,9 @@ function creditsView() {
       (/^https:\/\//.test(p.page || '') ? '<small><a href="' + esc(p.page) + '" target="_blank" rel="noopener">Source</a></small>' : '') + '</td></tr>').join('') + '</tbody></table>';
 }
 function montage() {
-  const el = $('bg'); if (!el || el.childElementCount) return;
-  const srcs = [...new Set(Object.values(PHOTOS).map((p) => p.src))];
-  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  const pick = srcs.slice().sort(() => rnd() - 0.5).slice(0, 16);
-  el.innerHTML = pick.map((src) => '<i style="background-image:url(\'' + esc(src) + '\')"></i>').join('');
+  const el = $('bg'); if (!el || el.dataset.on) return;
+  const p = PHOTOS['BG:NIGHT']; if (!p) return;
+  el.style.backgroundImage = "url('" + p.src.replace(/'/g, '') + "')"; el.dataset.on = '1';
 }
 function render() {
   const k = st.sport;
