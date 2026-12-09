@@ -120,52 +120,59 @@ h2 small{font:500 15px/1 var(--body);color:var(--mute)}
 .chips button i{font-style:normal;opacity:.6;margin-left:5px}
 h3{font:700 19px/1.2 var(--cond);margin:22px 0 10px;color:var(--soft);letter-spacing:.02em}
 
-/* Pick card: solid color of the team you're on. Game totals: green for Over, red for Under. */
-.pk{position:relative;overflow:hidden;border-radius:18px;margin-bottom:12px;isolation:isolate;color:var(--ink2);
-  background:linear-gradient(135deg,var(--c1) 0%,var(--c1) 55%,var(--c2) 140%);box-shadow:0 10px 28px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.10)}
-.pk .ph{position:absolute;top:0;right:0;width:100%;height:210px;z-index:-2;background-size:cover;background-position:center 40%;mix-blend-mode:luminosity;opacity:.55;
-  -webkit-mask-image:linear-gradient(180deg,#000 0%,rgba(0,0,0,.75) 45%,transparent 100%);mask-image:linear-gradient(180deg,#000 0%,rgba(0,0,0,.75) 45%,transparent 100%)}
-.pk .ph+.sh{background:linear-gradient(90deg,var(--c1) 0%,transparent 70%);opacity:.55}
-.pk .sh{position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.10),transparent 40%)}
-.pk .ghost{position:absolute;right:-2px;top:-8px;z-index:-1;font:700 70px/1 var(--cond);letter-spacing:0;color:currentColor;opacity:.07;white-space:nowrap;pointer-events:none}
+/* Bet slips: one compact row in the color of the side you're on, tap to open the reasoning.
+   Game totals are green (Over) or red (Under). Graded slips get a ticket stamp. */
+.pk{position:relative;overflow:hidden;border-radius:16px;margin-bottom:10px;isolation:isolate;color:var(--ink2);
+  background:linear-gradient(120deg,var(--c1) 0%,var(--c1) 58%,var(--c2) 160%);box-shadow:0 8px 22px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.10);transition:transform .15s ease}
+.pk .ph{position:absolute;top:0;right:0;width:62%;height:96px;z-index:-2;background-size:cover;background-position:center 45%;mix-blend-mode:luminosity;opacity:.5;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 60%);mask-image:linear-gradient(90deg,transparent 0%,#000 60%)}
+.pk .sh{position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.10),transparent 35%)}
 .pk.ov,.pk.un{--ink2:#fff}
-.pk.ov{--c1:#0b6b3a;--c2:#18c46a}
+.pk.ov{--c1:#0b6b3a;--c2:#22d47a}
 .pk.un{--c1:#7a1420;--c2:#ff4b5c}
-.pk.ov::before,.pk.un::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.13;background-size:44px 30px;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='30'%3E%3Cpath d='M8 21 L22 9 L36 21' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.pk.ov::before,.pk.un::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.12;background-size:36px 24px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='24'%3E%3Cpath d='M7 17 L18 7 L29 17' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .pk.un::before{transform:scaleY(-1)}
-.pk.ov::after,.pk.un::after{content:"";position:absolute;inset:-40% -20% auto auto;width:70%;height:120%;z-index:-1;border-radius:50%;filter:blur(30px);opacity:.45}
-.pk.ov::after{background:#3dff9a}.pk.un::after{background:#ff6b7a}
-.pk .dir{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.18);font-size:15px;margin-right:8px;vertical-align:middle}
-.pk .in{padding:14px 14px 12px}
-.pk .top{display:flex;justify-content:space-between;gap:10px;font-size:14px;opacity:.85}
-.pk .top span:first-child{font-weight:600}
-.pk .who{font:700 27px/1.06 var(--cond);margin:6px 0 2px;letter-spacing:.005em}
-.pk .sub{font-size:15px;opacity:.85}
-.pk .bet{display:flex;align-items:center;gap:10px;margin-top:12px;background:rgba(0,0,0,.28);border-radius:14px;padding:10px 10px 10px 12px;color:#fff}
-.pk .bet .p{flex:1;min-width:0;font-weight:700;font-size:18px;display:flex;align-items:center}
-.pk .bet .p small{display:block;font-weight:500;font-size:13px;opacity:.75}
-.odds{flex:none;min-width:70px;text-align:center;font:700 22px/1 var(--cond);padding:8px 10px 6px;border-radius:10px;background:#fff;color:#0c1322}
+.pk summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 12px 14px 10px;position:relative}
+.pk summary::-webkit-details-marker{display:none}
+.badge{width:62px;height:62px;border-radius:14px;display:grid;place-items:center;text-align:center;position:relative;overflow:hidden;
+  background:var(--c2) center/cover;box-shadow:inset 0 0 0 2px rgba(255,255,255,.22),0 4px 10px rgba(0,0,0,.3)}
+.badge::before{content:"";position:absolute;inset:0;background:linear-gradient(160deg,color-mix(in srgb,var(--c1) 55%,transparent),color-mix(in srgb,var(--c1) 92%,#000))}
+.badge b{position:relative;font:700 21px/1 var(--cond);color:#fff;letter-spacing:.02em;text-shadow:0 2px 6px rgba(0,0,0,.45)}
+.badge b small{display:block;font:700 11px/1 var(--cond);letter-spacing:.06em;margin-top:2px;opacity:.9}
+.pk.ov .badge,.pk.un .badge{background:rgba(0,0,0,.25)}
+.pk.ov .badge::before,.pk.un .badge::before{display:none}
+.pk.ov .badge b,.pk.un .badge b{font-size:26px}
+.mid{min-width:0}
+.mid .l1{font-size:13px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mid .l2{font:700 21px/1.1 var(--cond);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mid .l3{font-size:15px;font-weight:600;opacity:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.odds{flex:none;min-width:66px;text-align:center;font:700 21px/1 var(--cond);padding:8px 9px 6px;border-radius:10px;background:#fff;color:#0c1322;box-shadow:0 3px 8px rgba(0,0,0,.25)}
 .odds small{display:block;font:600 10px/1.2 var(--body);color:#5b6478;margin-top:3px}
+.meter{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(0,0,0,.22)}
+.meter i{display:block;height:100%;background:rgba(255,255,255,.85);border-radius:0 3px 3px 0}
+.chev{position:absolute;right:10px;bottom:7px;width:10px;height:10px;opacity:.6;transition:transform .2s}
+.pk[open] .chev{transform:rotate(180deg)}
+.pk .more{padding:2px 14px 14px;background:rgba(0,0,0,.16)}
 .conf{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px}
 .conf .tr{flex:1;height:6px;border-radius:999px;background:rgba(0,0,0,.25);overflow:hidden}
 .conf .tr i{display:block;height:100%;border-radius:999px;background:currentColor}
 .conf b{font:700 18px/1 var(--cond)}
-.why{margin:10px 0 0;font-size:15px;opacity:.92}
+.proj{margin-top:10px;font-size:14px;opacity:.9}
+.why{margin:8px 0 0;font-size:15px;opacity:.95}
 .inj{margin-top:8px;font-size:14px;display:flex;gap:6px;background:rgba(0,0,0,.22);border-radius:10px;padding:7px 10px;color:#ffe08a}
-.xtra{margin-top:10px;border-top:1px dashed currentColor;padding-top:10px;display:grid;gap:6px}
-.xtra{border-top-color:rgba(127,127,127,.5)}
+.xtra{margin-top:10px;border-top:1px dashed rgba(127,127,127,.5);padding-top:10px;display:grid;gap:6px}
 .xtra div{display:flex;justify-content:space-between;gap:10px;font-size:15px}
 .xtra small{display:block;font-size:13px;opacity:.75}
 .xtra .o{font:700 18px/1.2 var(--cond);flex:none}
-.pk .stamp{display:none}
-.pk.W,.pk.L,.pk.P{box-shadow:0 10px 28px rgba(0,0,0,.35),inset 0 0 0 3px var(--rc)}
+.final{margin-top:10px;font-size:14px;font-weight:600}
+.pk.W,.pk.L,.pk.P{box-shadow:0 8px 22px rgba(0,0,0,.35),inset 0 0 0 3px var(--rc)}
 .pk.W{--rc:#2fd27a}.pk.L{--rc:#ff5d5d}.pk.P{--rc:#a3acbd}
-.pk.W .stamp,.pk.L .stamp,.pk.P .stamp{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;font-size:14px;background:var(--rc);color:#06120b}
-.pk.L .stamp{color:#1f0507}
-.stamp b{font:700 20px/1 var(--cond);letter-spacing:.03em}
-.stamp span{text-align:right;font-weight:600}
-.sp-tag{font:700 14px/1 var(--cond);letter-spacing:.05em;padding:4px 7px;border-radius:6px;background:rgba(0,0,0,.3);color:#fff}
+.stamp{position:absolute;left:41px;top:46%;transform:translate(-50%,-50%) rotate(-14deg);font:700 14px/1 var(--cond);letter-spacing:.06em;padding:4px 6px 3px;border:2.5px solid var(--rc);color:var(--rc);border-radius:6px;background:rgba(10,14,24,.82);white-space:nowrap;pointer-events:none;z-index:2}
+.pk.W .odds small,.pk.L .odds small{color:var(--rc);filter:brightness(.75);font-weight:700}
+.sp-tag{font:700 12px/1 var(--cond);letter-spacing:.05em;padding:3px 6px;border-radius:5px;background:rgba(0,0,0,.3);color:#fff;margin-right:5px}
+@media (hover:hover){.pk:hover{transform:translateY(-1px)}}
+@media (max-width:380px){.pk summary{grid-template-columns:54px minmax(0,1fr) auto;gap:10px}.badge{width:54px;height:54px}.mid .l2{font-size:19px}}
 
 /* Empty, schedule, lock */
 .empty{background:var(--panel);border:1px dashed var(--line2);border-radius:18px;padding:22px 18px;text-align:center;color:var(--soft)}
@@ -1224,7 +1231,7 @@ function theme(k, x, cat) {
     const tt = /^(team total\s+)?(over|under)\b/i.test(txt.trim()) ? (x.match ? null : (/\s(@|at|vs)\s/i.test(x.name || '') ? null : findTeam(lg, x.name))) : findTeam(lg, lead);
     const pair = sides(x.match || x.name || '');
     const home = tt || findTeam(lg, pair[1]) || findTeam(lg, pair[0]);
-    return { cls: /over/i.test(ou) ? 'ov' : 'un', ghost: tt ? tt.nick : ou.toUpperCase(), photo: photoOf(lg, home) };
+    return { cls: /over/i.test(ou) ? 'ov' : 'un', badge: /over/i.test(ou) ? ['▲', 'OVER'] : ['▼', 'UNDER'], ghost: tt ? tt.nick : ou.toUpperCase(), photo: photoOf(lg, home) };
   }
   let t = null, name = '', c1 = null, c2 = null;
   if (k === 'UFC') {
@@ -1245,41 +1252,44 @@ function theme(k, x, cat) {
   if (t) { c1 = t.c1; c2 = t.c2; name = t.nick; }
   if (!c1) { c1 = '#1a2540'; c2 = '#2b3a5e'; }
   const light = c1.startsWith('#') && lum(c1) > 0.55;
-  return { c1, c2, ink: light ? '#10141c' : '#ffffff', ghost: name, photo: k === 'UFC' ? PHOTOS['UFC:UFC'] : photoOf(lg, t) };
+  const tag = t ? [t.ab, ''] : k === 'UFC' ? [String(name).slice(0, 7).toUpperCase(), c1 === CORNER[0] ? 'RED' : 'BLUE'] : [String(name || '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase() || '•', ''];
+  return { c1, c2, ink: light ? '#10141c' : '#ffffff', ghost: name, badge: tag, photo: k === 'UFC' ? PHOTOS['UFC:UFC'] : photoOf(lg, t) };
 }
-function stamp(x) {
-  if (!x.res) return '';
-  const u = units(x);
-  const word = { W: 'Cashed', L: 'Lost', P: 'Push' }[x.res];
-  return '<div class="stamp"><b>' + word + (x.res === 'P' ? '' : ' ' + fmtU(u)) + '</b><span>' + esc(x.actual || '') + '</span></div>';
-}
+function tier(n) { return n >= 80 ? 'Lock' : n >= 70 ? 'Strong' : n >= 60 ? 'Solid' : 'Lean'; }
 function confRow(c) {
   const n = Number(c) || 0;
-  const t = n >= 80 ? 'Lock' : n >= 70 ? 'Strong' : n >= 60 ? 'Solid' : 'Lean';
-  return '<div class="conf"><span>Confidence</span><div class="tr"><i style="width:' + Math.max(4, Math.min(100, n)) + '%"></i></div><b class="num">' + n + '</b><span>' + t + '</span></div>';
+  return '<div class="conf"><span>Confidence</span><div class="tr"><i style="width:' + Math.max(4, Math.min(100, n)) + '%"></i></div><b class="num">' + n + '</b><span>' + tier(n) + '</span></div>';
 }
 function card(k, cat, x, withSport) {
   const isGame = !!x.match;
-  const top = isGame ? [x.tag || cat.label, x.time] : [shortCat(cat.label), x.team];
-  const who = isGame ? x.match : x.name;
-  const sub = isGame ? (x.proj ? 'Projected: ' + x.proj : '') : '';
-  const pick = isGame ? x.pick : x.mk;
+  const th = theme(k, x, cat);
+  const n = Number(x.conf) || 0;
+  const l1 = [isGame ? (x.tag || shortCat(cat.label)) : shortCat(cat.label), isGame ? x.match : x.team, x.time].filter(Boolean).join(' · ');
+  const l2 = isGame ? x.pick : x.name;
+  const l3 = isGame ? (x.proj ? 'Proj: ' + x.proj : '') : x.mk;
+  const style = th.cls ? '' : ' style="--c1:' + th.c1 + ';--c2:' + th.c2 + ';--ink2:' + th.ink + '"';
+  const photo = th.photo ? esc(th.photo.src) : '';
+  const badge = '<div class="badge"' + (photo && !th.cls ? ' style="background-image:url(\'' + photo + '\')"' : '') + '><b>' + esc(th.badge[0]) + (th.badge[1] ? '<small>' + esc(th.badge[1]) + '</small>' : '') + '</b></div>';
+  const u = units(x);
+  const oddsSub = x.res ? (x.res === 'P' ? 'push' : fmtU(u)) : 'est. odds';
+  const stampTxt = { W: 'CASHED', L: 'LOST', P: 'PUSH' }[x.res];
   let xtra = '';
   if (x.td && x.td[0]) xtra += '<div><span><small>' + esc(x.tdLabel || 'Top TD scorer') + '</small>' + esc(x.td[0]) + '</span><span class="o num">' + esc(x.td[1] || '') + '</span></div>';
   (x.props || []).forEach((p) => { xtra += '<div><span>' + esc(p[0]) + '</span><span class="o num">' + esc(p[1] || '') + '</span></div>'; });
   const inj = x.inj && !/^none\.?$/i.test(x.inj) ? '<div class="inj"><span aria-hidden="true">⚠</span><span>' + esc(x.inj) + '</span></div>' : '';
-  const th = theme(k, x, cat);
-  const style = th.cls ? '' : ' style="--c1:' + th.c1 + ';--c2:' + th.c2 + ';--ink2:' + th.ink + '"';
-  const bg = (th.photo ? '<div class="ph" style="background-image:url(\'' + esc(th.photo.src) + '\')"></div>' : '') + '<div class="sh"></div>' + (th.ghost ? '<div class="ghost" aria-hidden="true">' + esc(th.ghost) + '</div>' : '');
-  const dir = th.cls === 'ov' ? '<span class="dir" aria-hidden="true">▲</span>' : th.cls === 'un' ? '<span class="dir" aria-hidden="true">▼</span>' : '';
-  return '<article class="pk ' + (th.cls || '') + ' ' + (x.res || '') + '"' + style + '>' + bg + '<div class="in">' +
-    '<div class="top"><span>' + (withSport ? '<span class="sp-tag">' + k + '</span> ' : '') + esc(top[0] || '') + '</span><span class="num">' + esc(top[1] || '') + '</span></div>' +
-    '<div class="who">' + esc(who) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') +
-    '<div class="bet"><div class="p">' + dir + '<span><small>Pick</small>' + esc(pick) + '</span></div><div class="odds num">' + esc(x.odds || '') + '<small>est. odds</small></div></div>' +
-    confRow(x.conf) + (x.why ? '<p class="why">' + esc(x.why) + '</p>' : '') + inj + (xtra ? '<div class="xtra">' + xtra + '</div>' : '') +
-    '</div>' + stamp(x) + '</article>';
+  return '<details class="pk ' + (th.cls || '') + ' ' + (x.res || '') + '"' + style + '>' +
+    (photo ? '<div class="ph" style="background-image:url(\'' + photo + '\')"></div>' : '') + '<div class="sh"></div>' +
+    '<summary>' + badge +
+      '<div class="mid"><div class="l1">' + (withSport ? '<span class="sp-tag">' + k + '</span>' : '') + esc(l1) + '</div><div class="l2">' + esc(l2) + '</div>' + (l3 ? '<div class="l3">' + esc(l3) + '</div>' : '') + '</div>' +
+      '<div class="odds num">' + esc(x.odds || '—') + '<small>' + esc(oddsSub) + '</small></div>' +
+      (stampTxt ? '<div class="stamp">' + stampTxt + '</div>' : '') +
+      '<div class="meter" aria-label="Confidence ' + n + ' of 100"><i style="width:' + Math.max(3, Math.min(100, n)) + '%"></i></div>' +
+      '<svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' +
+    '</summary>' +
+    '<div class="more">' + confRow(n) + (isGame && !x.proj ? '' : '') + (x.why ? '<p class="why">' + esc(x.why) + '</p>' : '') + inj + (xtra ? '<div class="xtra">' + xtra + '</div>' : '') +
+      (x.actual ? '<div class="final">Final: ' + esc(x.actual) + '</div>' : '') + '</div>' +
+  '</details>';
 }
-
 // ---------- Routing ----------
 const st = { sport: 'HOME', idx: {}, cat: {} };
 function go(sport, cat, back) {
