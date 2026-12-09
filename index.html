@@ -145,7 +145,8 @@ h3{font:700 19px/1.2 var(--cond);margin:22px 0 10px;color:var(--soft);letter-spa
 .pk .bet{display:flex;align-items:center;gap:10px;margin-top:12px;background:rgba(0,0,0,.28);border-radius:14px;padding:10px 10px 10px 12px;color:#fff}
 .pk .bet .p{flex:1;min-width:0;font-weight:700;font-size:18px;display:flex;align-items:center}
 .pk .bet .p small{display:block;font-weight:500;font-size:13px;opacity:.75}
-.odds{flex:none;min-width:70px;text-align:center;font:700 22px/1 var(--cond);padding:9px 10px;border-radius:10px;background:#fff;color:#0c1322}
+.odds{flex:none;min-width:70px;text-align:center;font:700 22px/1 var(--cond);padding:8px 10px 6px;border-radius:10px;background:#fff;color:#0c1322}
+.odds small{display:block;font:600 10px/1.2 var(--body);color:#5b6478;margin-top:3px}
 .conf{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px}
 .conf .tr{flex:1;height:6px;border-radius:999px;background:rgba(0,0,0,.25);overflow:hidden}
 .conf .tr i{display:block;height:100%;border-radius:999px;background:currentColor}
@@ -1274,7 +1275,7 @@ function card(k, cat, x, withSport) {
   return '<article class="pk ' + (th.cls || '') + ' ' + (x.res || '') + '"' + style + '>' + bg + '<div class="in">' +
     '<div class="top"><span>' + (withSport ? '<span class="sp-tag">' + k + '</span> ' : '') + esc(top[0] || '') + '</span><span class="num">' + esc(top[1] || '') + '</span></div>' +
     '<div class="who">' + esc(who) + '</div>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') +
-    '<div class="bet"><div class="p">' + dir + '<span><small>Pick</small>' + esc(pick) + '</span></div><div class="odds num">' + esc(x.odds || '') + '</div></div>' +
+    '<div class="bet"><div class="p">' + dir + '<span><small>Pick</small>' + esc(pick) + '</span></div><div class="odds num">' + esc(x.odds || '') + '<small>est. odds</small></div></div>' +
     confRow(x.conf) + (x.why ? '<p class="why">' + esc(x.why) + '</p>' : '') + inj + (xtra ? '<div class="xtra">' + xtra + '</div>' : '') +
     '</div>' + stamp(x) + '</article>';
 }
