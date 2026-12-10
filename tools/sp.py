@@ -557,6 +557,95 @@ def cmd_kick():
         if e['sport'] == 'NFL': n += tag_kicks(e)
     save(h, m, d); print('tagged', n, 'NFL picks with their game')
 
+# ---------------- real sportsbook prices for N/A props (The Odds API; key lives only in the private Tools bundle) ----------------
+ODDS_SPORT = {'NBA': 'basketball_nba', 'NHL': 'icehockey_nhl', 'NFL': 'americanfootball_nfl'}
+BOOKS = [('draftkings', 'DK'), ('fanduel', 'FD'), ('hardrockbet', 'HR')]
+
+def prop_market(sport, cat, it):
+    t = ((it.get('mk') or '') + ' ' + (cat.get('label') or '')).lower()
+    if 'team' in t and re.search(r'\b(over|under)\b', t): return 'team_totals'
+    if sport == 'NFL':
+        if 'anytime' in t and 'td' in t: return 'player_anytime_td'
+        if 'pass td' in t: return 'player_pass_tds'
+        if 'int' in t and 'qb' in t: return 'player_pass_interceptions'
+        return None
+    if sport == 'NHL':
+        if 'anytime' in t or 'goal scorer' in t: return 'player_goal_scorer_anytime'
+        if 'shot' in t: return 'player_shots_on_goal'
+        if 'assist' in t: return 'player_assists'
+        if 'point' in t: return 'player_points'
+        return None
+    if 'rebound' in t and 'assist' in t and 'point' in t: return 'player_points_rebounds_assists'
+    for w, mk in (('three', 'player_threes'), ('3-pointer', 'player_threes'), ('rebound', 'player_rebounds'), ('assist', 'player_assists'), ('point', 'player_points')):
+        if w in t: return mk
+    return None
+
+def match_price(books, mk, it):
+    """Return (price, book tag) for the pick's exact player, side and line, DK first, then FD, then Hard Rock."""
+    who = norm(it.get('name') or ''); side, ln = line_of(it.get('mk') or '')
+    for bk, tag in BOOKS:
+        for mkt in (books.get(bk) or {}).get('markets', []):
+            if mkt['key'] != mk: continue
+            for o in mkt.get('outcomes', []):
+                if norm(o.get('description') or '') != who and norm(o.get('name') or '') != who: continue
+                nm = (o.get('name') or '').lower()
+                if side is None:   # anytime goal / TD
+                    if nm in ('yes', 'over') or norm(o.get('name') or '') == who:
+                        if o.get('point') in (None, 0.5): return int(o['price']), tag
+                elif nm == side and o.get('point') == ln: return int(o['price']), tag
+    return None, None
+
+def cmd_odds(dry=False):
+    keyf = os.path.join(os.path.dirname(STATE), 'secrets', 'odds_key.txt')
+    if not os.path.exists(keyf): print('no odds key; skipped'); return
+    key = open(keyf).read().strip()
+    h, m, d = load(); filled = 0; left = None
+    st = json.load(open(STATE))
+    if int(st.get('odds_left', 500)) < 60: print('odds API nearly out of free credits this month (' + str(st.get('odds_left')) + ' left); skipped'); return
+    for sport, osk in ODDS_SPORT.items():
+        S = d['sports'].get(sport)
+        if not S: continue
+        need = [(c, it) for c in S.get('cats', []) if c['k'] == 'p' for it in c['items']
+                if not it.get('res') and not re.search(r'\d', str(it.get('odds') or '')) and prop_market(sport, c, it) and it.get('oddsTry', 0) < 2]
+        if not need: continue
+        try: evs = curl(f'https://api.the-odds-api.com/v4/sports/{osk}/events?apiKey={key}')   # this call is free
+        except Exception as e: print(sport, 'events lookup failed:', e); continue
+        if not isinstance(evs, list): print(sport, 'odds api said:', str(evs)[:200]); continue
+        espn_teams = []
+        for day in {now_et().strftime('%Y%m%d'), (now_et() + datetime.timedelta(days=1)).strftime('%Y%m%d')}:
+            try: espn_teams += [t for ev in events(sport, day) for t in ev['teams']]
+            except Exception: pass
+        def oteam(nm):
+            keys = set()
+            for t in espn_teams:
+                if team_hits(nm, t): keys |= t['keys']; break
+            return {'keys': keys, 'nick': ' '.join(norm(nm)[-1:]), 'loc': ' '.join(norm(nm)[:-1])}
+        oevs = [{'id': e['id'], 'teams': [oteam(e.get('away_team', '')), oteam(e.get('home_team', ''))]} for e in evs]
+        by_ev = {}
+        for c, it in need:
+            ev = find_event(oevs, (it.get('team') or '') + ' ' + (it.get('match') or ''))
+            if ev: by_ev.setdefault(ev['id'], []).append((c, it, prop_market(sport, c, it)))
+        for eid, rows in by_ev.items():
+            mkts = sorted({r[2] for r in rows})
+            url = (f'https://api.the-odds-api.com/v4/sports/{osk}/events/{eid}/odds?apiKey={key}'
+                   f'&markets={",".join(mkts)}&oddsFormat=american&bookmakers={",".join(b for b, _ in BOOKS)}')
+            if dry: print('would fetch', sport, eid, mkts, [r[1].get('name') for r in rows]); continue
+            hf = '/tmp/odds_hdr.txt'
+            body = subprocess.run(['curl', '-s', '-D', hf, '--max-time', '25', url], capture_output=True, text=True).stdout
+            hdr = open(hf).read() if os.path.exists(hf) else ''
+            mm = re.search(r'x-requests-remaining:\s*(\S+)', hdr, re.I); left = mm.group(1) if mm else left
+            try: data = json.loads(body)
+            except Exception: print('bad odds reply for', eid); continue
+            books = {b['key']: b for b in data.get('bookmakers', [])} if isinstance(data, dict) else {}
+            for c, it, mk in rows:
+                it['oddsTry'] = it.get('oddsTry', 0) + 1
+                pr, tag = match_price(books, mk, it)
+                if pr is not None: it['odds'] = (f'+{pr}' if pr > 0 else str(pr)) + ' ' + tag; filled += 1
+    if not dry:
+        save(h, m, d)
+        if left: st['odds_left'] = left; json.dump(st, open(STATE, 'w'), indent=1)
+    print('filled', filled, 'N/A prices', ('| odds API credits left: ' + left) if left else '')
+
 # ---------------- missed-post alarm ----------------
 STATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'state.json')
 MON = {m: i + 1 for i, m in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'])}
@@ -685,5 +774,6 @@ if __name__ == '__main__':
     elif c == 'live': cmd_live()
     elif c == 'late': cmd_late(a[1] if len(a) > 1 else None)
     elif c == 'kick': cmd_kick()
+    elif c == 'odds': cmd_odds(len(a) > 1 and a[1] == 'dry')
     elif c == 'status': cmd_status(a[1] if len(a) > 1 else None)
     else: print(__doc__)
