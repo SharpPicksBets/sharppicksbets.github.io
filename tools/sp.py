@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+"""Sharp Picks site tool.
+
+  sp.py load <file>            parse a sport chat's === WEBSITE OUTPUT === block and make it that sport's current slate
+  sp.py grade <SPORT> [YYYYMMDD[,YYYYMMDD]] [YYYY-MM-DD]   grade from ESPN box scores: the current slate, or the history entry with that date
+  sp.py roll <SPORT> <hist-date> [slate label]   move the graded current slate to history, leave current Pending
+  sp.py pending <SPORT> <slate> <when> <next> [note]   set an empty Pending current slate
+  sp.py void <SPORT> <text> <reason>   grade matching current picks as Push/void (a chat's cancel rule hit)
+  sp.py drop <SPORT> <text>    remove a pulled pick from the current slate before its game
+  sp.py day <YYYY-MM-DD> <POSTED>   set DATA.today / DATA.posted
+  sp.py show [SPORT]           print the current slates (and grades)
+  sp.py live                   grade every finished game on the current slates (GitHub robot + every deploy)
+  sp.py late [YYYY-MM-DDTHH:MM] list sport chats that missed their usual post time (each alert prints once)
+  sp.py test                   render every tab/day in jsdom; exit 1 on any error
+State lives in the site's picks-data JSON (index.html). A backup is written before every change.
+"""
+import json, re, sys, os, shutil, subprocess, unicodedata, datetime, copy
+
+SITE = os.environ.get('SP_SITE', '/home/claude/sharp/site/index.html')
+PAT = re.compile(r'(<script id="picks-data" type="application/json">)(.*?)(</script>)', re.S)
+GAME_CATS = {'Top Moneylines', 'Primetime Games', 'Top Games', 'Main Card Picks', 'Top Parlay Favorites'}
+SLUG = {'Top Moneylines': 'ml', 'Primetime Games': 'prime', 'Top Games': 'games', 'Top 5 Over/Unders': 'ou', 'Top 3 Team Overs': 'tto',
+        'Top 3 Team Unders': 'ttu', 'Top 3 Anytime Goal': 'goal', 'Top 3 Shots On Goal': 'sog', 'Top 3 Points O/U': 'pts',
+        'Top 3 Point Unders': 'ptsu', 'Top 3 Goalie Saves': 'saves', 'Top 5 Points': 'pts', 'Top 3 Rebounds': 'reb',
+        'Top 3 Assists': 'ast', 'Top 5 Anytime TD': 'td', 'Top 3 QB 2+ Pass TD': 'ptd', 'Top 3 QB INT': 'int',
+        'Main Card Picks': 'main', 'Top 3 Method Of Win': 'method', 'Top 3 Round Totals': 'rounds', 'Top Parlay Favorites': 'parlay'}
+ESPN = {'NHL': 'hockey/nhl', 'NBA': 'basketball/nba', 'NFL': 'football/nfl', 'CFB': 'football/college-football'}
+ALIAS = {'NJD': 'NJ', 'SJS': 'SJ', 'TBL': 'TB', 'LAK': 'LA', 'UTA': 'UTAH', 'WAS': 'WSH', 'GS': 'GSW', 'NO': 'NOP', 'NY': 'NYK', 'SA': 'SAS', 'PHO': 'PHX', 'UTAH': 'UTA'}
+
+def now_et():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo('America/New_York')).replace(tzinfo=None)
+
+# ---------------- data io ----------------
+def load():
+    h = open(SITE).read(); m = PAT.search(h)
+    return h, m, json.loads(m.group(2).replace('<\\/', '</'))
+
+def save(h, m, d):
+    if not os.environ.get('SP_NOBACKUP'):
+        bdir = os.path.join(os.path.dirname(os.path.abspath(SITE)), 'backups'); os.makedirs(bdir, exist_ok=True)
+        shutil.copy(SITE, bdir + '/index_' + datetime.datetime.now().strftime('%m%d_%H%M%S') + '.html')
+    d['updated'] = now_et().strftime('%Y-%m-%dT%H:%M')
+    js = json.dumps(d, ensure_ascii=False).replace('</', '<\\/')
+    open(SITE, 'w').write(h[:m.start(2)] + js + h[m.end(2):])
+
+# ---------------- parsing a WEBSITE OUTPUT block ----------------
+def clean_odds(o):
+    o = o.strip().replace('−', '-').replace('–', '-')
+    m = re.search(r'[+-]?\d+', o)
+    return (('+' if not o.startswith('-') and not o.startswith('+') else '') + m.group(0)) if m else o
+
+def parse(text):
+    s = text.find('=== WEBSITE OUTPUT ==='); e = text.find('=== END ===')
+    if s < 0: raise SystemExit('no WEBSITE OUTPUT block found')
+    lines = [l.strip() for l in text[s + 22:e if e > 0 else None].splitlines()]
+    meta, cats, cur, last = {'_time': ''}, [], None, None
+    for l in lines:
+        if not l or l.startswith('```'): continue
+        km = re.match(r'^(Sport|Slate|Status|Posted|Next Update|Changes)\s*:\s*(.*)$', l)
+        if km and '|' not in l.split(':', 1)[0]:
+            meta[km.group(1)] = km.group(2).strip(); continue
+        if l.startswith('#') and '|' in l: continue                      # header row
+        if l.lower().startswith('top td scorer') and last is not None:
+            p = [x.strip() for x in l.split(':', 1)[1].split('|')]
+            last['td'] = [p[0], clean_odds(p[1]) if len(p) > 1 else '']; last['tdLabel'] = 'Top TD Scorer'; continue
+        if re.match(r'^top \d+ props\s*:', l, re.I) and last is not None:
+            body = l.split(':', 1)[1]
+            props = []
+            for chunk in re.split(r'\s*·\s*(?=\d+\.)', body):
+                chunk = re.sub(r'^\s*\d+\.\s*', '', chunk).strip()
+                if not chunk: continue
+                p = [x.strip() for x in chunk.split('|')]
+                props.append([p[0], clean_odds(p[1]) if len(p) > 1 else ''])
+            last['props'] = props; continue
+        if '|' in l and re.match(r'^\d+\s*\|', l):
+            f = [x.strip() for x in l.split('|')]
+            if cur is None: continue
+            if cur['k'] == 'g':
+                # # | Matchup | Time | Projected | Pick | Odds | Conf | Why [| Injury]
+                it = {'tag': tag_for(cur['label'], meta.get('Sport', '')), 'time': f[2], 'match': f[1], 'proj': f[3], 'pick': f[4],
+                      'odds': clean_odds(f[5]), 'conf': int(re.sub(r'\D', '', f[6]) or 0), 'why': f[7] if len(f) > 7 else ''}
+                if len(f) > 8 and f[8] and f[8].lower() != 'none': it['inj'] = f[8]
+                if not re.search(r'\d:\d\d|TBD|TBA', f[2], re.I):
+                    it['tag'] = re.sub(r'·\s*(\d)\b(?!\s*Rds)', r'· \1 Rds', f[2]).strip()
+                    it['time'] = ('Sat ' if meta.get('Sport', '').upper() == 'UFC' else '') + meta.get('_time', '')
+            else:
+                # # | Player or Team | Team/Matchup | Pick | Odds | Conf | Why | Injury
+                it = {'name': f[1], 'team': f[2], 'mk': f[3], 'odds': clean_odds(f[4]), 'conf': int(re.sub(r'\D', '', f[5]) or 0),
+                      'why': f[6] if len(f) > 6 else ''}
+                if len(f) > 7 and f[7] and f[7].lower() != 'none': it['inj'] = f[7]
+            cur['items'].append(it); last = it; continue
+        hm = re.match(r'^(.{3,40}?)\s+[—–-]\s+(.*)$', l) if '|' not in l else None
+        if hm and (hm.group(1) in SLUG or hm.group(1) in GAME_CATS):
+            t = re.search(r'(\d{1,2}:\d{2}\s*[AP]M)', hm.group(2)); meta['_time'] = t.group(1) if t else ''
+            l = hm.group(1)
+        fm = re.match(r'^(best method bet|top \d+ props)\s*·\s*fights?\s*(\d+)\s*:\s*(.*)$', l, re.I)
+        if fm:
+            n = int(fm.group(2)); body = fm.group(3); tgt = None
+            for c in cats:
+                if c['k'] == 'g' and len(c['items']) >= n: tgt = c['items'][n - 1]; break
+            if tgt is not None and not re.match(r'^\s*n/?a', body, re.I):
+                if fm.group(1).lower().startswith('best'):
+                    p2 = [x.strip() for x in body.split('|')]; tgt['td'] = [p2[0], clean_odds(p2[1]) if len(p2) > 1 else '']; tgt['tdLabel'] = 'Best Method Bet'
+                else:
+                    props = []
+                    for chunk in re.split(r'\s*·\s*(?=\d+\.)', body):
+                        chunk = re.sub(r'^\s*\d+\.\s*', '', chunk).strip()
+                        if chunk: p2 = [x.strip() for x in chunk.split('|')]; props.append([p2[0], clean_odds(p2[1]) if len(p2) > 1 else ''])
+                    tgt['props'] = props
+            continue
+        if re.match(r'^(best method bet|top \d+ props|top parlay favorites)\b.*:\s*(n/?a|none)\b', l, re.I): continue
+        if '|' not in l and len(l) < 60 and not l.lower().startswith(('categories', 'player/team rows', 'rows:')):
+            label = l.rstrip(':')
+            cur = {'v': SLUG.get(label, re.sub(r'\W+', '', label.lower())[:10]), 'label': label, 'k': 'g' if label in GAME_CATS else 'p', 'items': []}
+            cats.append(cur); last = None
+    cats = [c for c in cats if c['items']]
+    return meta, cats
+
+def tag_for(label, sport):
+    return {'Top Moneylines': 'Moneyline', 'Primetime Games': 'Primetime', 'Top Games': 'Game Pick', 'Main Card Picks': 'Main Card'}.get(label, label)
+
+def key_of(it):
+    mk = (it.get('mk') or it.get('pick') or '').lower()
+    side = 'o' if 'over' in mk else 'u' if 'under' in mk else ''
+    nums = ' '.join(re.findall(r'[+-]?\d+(?:\.\d+)?', mk))
+    words = ' '.join(w for w in norm(mk) if w not in ('over', 'under', 'team', 'total', 'points', 'point', 'goals') and not re.match(r'^\d', w))
+    who = ' '.join(norm(it.get('name') or it.get('match') or ''))
+    return f"{who}|{side}|{nums}|{'' if side else words}" 
+
+def cmd_load(path):
+    text = open(path).read()
+    meta, cats = parse(text)
+    sport = meta.get('Sport', '').upper().replace('NCAAF', 'CFB').replace('COLLEGE FOOTBALL', 'CFB')
+    h, m, d = load()
+    if sport not in d['sports']: raise SystemExit('unknown sport ' + sport)
+    S = d['sports'][sport]
+    changes = meta.get('Changes', '') or ''
+    pulled_txt = changes.lower() if re.search(r'pull|cancel|scratch|off the board', changes, re.I) else ''
+    same = meta.get('Slate') and meta.get('Slate').strip().lower() == (S.get('slate') or '').strip().lower() and S['cats']
+    if same:
+        newkeys = {key_of(it) for c in cats for it in c['items']}
+        for old in S['cats']:
+            keep = []
+            for it in old['items']:
+                if key_of(it) in newkeys: continue
+                nm = (it.get('name') or it.get('pick') or '').lower()
+                if pulled_txt and nm and nm in pulled_txt and not it.get('res'):
+                    print('  dropped (pulled):', it.get('name') or it.get('pick')); continue
+                keep.append(it)
+            if keep:
+                tgt = next((c for c in cats if c['label'] == old['label']), None)
+                if tgt: tgt['items'] = keep + tgt['items']
+                else: cats.append({**{k: v for k, v in old.items() if k != 'items'}, 'items': keep})
+    elif S['cats'] and any(not it.get('res') for c in S['cats'] for it in c['items']):
+        print('WARNING: replacing a different slate that still has ungraded picks:', S.get('slate'))
+    # the same bet listed as a game card and as a player/total row counts once (keep the game card)
+    gkeys = {' '.join(norm(it.get('match', ''))) + '|' + ' '.join(norm(it.get('pick', ''))) for c in cats if c['k'] == 'g' for it in c['items']}
+    for c in cats:
+        if c['k'] == 'p':
+            c['items'] = [it for it in c['items'] if ' '.join(norm(it.get('team', ''))) + '|' + ' '.join(norm(it.get('mk', ''))) not in gkeys]
+    order = {lab: i for i, lab in enumerate(['Top Moneylines', 'Primetime Games', 'Top Games', 'Main Card Picks'])}
+    cats = sorted([c for c in cats if c['items']], key=lambda c: order.get(c['label'], 9))
+    status = meta.get('Status', 'Final')
+    note = ('Posted ' + meta['Posted'] + '. ' if meta.get('Posted') else '') + ('' if changes.lower().startswith('none') or not changes else 'Changes: ' + changes)
+    S.update(slate=meta.get('Slate', S.get('slate', '')), status=[status, note.strip()], next=meta.get('Next Update', S.get('next', '')), cats=cats)
+    if meta.get('Slate'): S['when'] = meta['Slate']
+    save(h, m, d)
+    print(sport, status, meta.get('Slate'), [(c['label'], len(c['items'])) for c in cats])
+
+# ---------------- ESPN grading ----------------
+def curl(url):
+    r = subprocess.run(['curl', '-s', '--max-time', '25', url], capture_output=True, text=True)
+    return json.loads(r.stdout)
+
+def norm(s):
+    s = unicodedata.normalize('NFKD', str(s)).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9 ]', ' ', s).split()
+
+def events(sport, date):
+    sb = curl(f'https://site.api.espn.com/apis/site/v2/sports/{ESPN[sport]}/scoreboard?dates={date}' + ('&groups=80&limit=300' if sport == 'CFB' else ''))
+    out = []
+    for e in sb.get('events', []):
+        c = e['competitions'][0]
+        teams = []
+        for t in c['competitors']:
+            T = t['team']
+            keys = {T.get('abbreviation', '').upper()}
+            keys |= {ALIAS.get(T.get('abbreviation', '').upper(), '')}
+            keys |= {k for k, v in ALIAS.items() if v == T.get('abbreviation', '').upper()}   # chat writes LAK, ESPN says LA
+            words = set(norm(T.get('displayName', '')) + norm(T.get('shortDisplayName', '')) + norm(T.get('name', '')) + norm(T.get('location', '')))
+            teams.append({'abbr': T.get('abbreviation', ''), 'keys': {k for k in keys if k}, 'words': words, 'nick': ' '.join(norm(T.get('name', '') or T.get('shortDisplayName', ''))), 'loc': ' '.join(norm(T.get('location', ''))),
+                          'name': T.get('shortDisplayName') or T.get('name'), 'score': int(t.get('score') or 0), 'home': t['homeAway'] == 'home'})
+        out.append({'id': e['id'], 'final': e['status']['type'].get('completed', False), 'teams': teams, 'ot': e['status'].get('period', 0) > (3 if sport == 'NHL' else 4)})
+    return out
+
+def team_hits(text, t):
+    toks = re.findall(r"[A-Za-z0-9.']+", text)
+    up = {x.upper() for x in toks}
+    if up & t['keys']: return True
+    low = set(norm(text))
+    nick = t['nick'].split()
+    if nick and all(w in low for w in nick): return True
+    loc = t.get('loc', '').split()
+    return bool(loc) and ' '.join(loc) in ' '.join(norm(text))
+
+def find_event(evs, text):
+    best = None
+    for ev in evs:
+        n = sum(team_hits(text, t) for t in ev['teams'])
+        if n == 2: return ev
+        if n == 1 and best is None: best = ev
+    return best
+
+def which_team(ev, text):
+    hits = [t for t in ev['teams'] if team_hits(text, t)]
+    if len(hits) == 2:   # e.g. both teams share a city; prefer a nickname match
+        hits = [t for t in hits if t['nick'] and all(w in norm(text) for w in t['nick'].split())] or hits
+    return hits[0] if len(hits) == 1 else None
+
+_box = {}
+_gstart = {}   # event id -> names of the goalie each team started (ESPN lists the starter first)
+def box(sport, eid):
+    if eid not in _box:
+        s = curl(f'https://site.api.espn.com/apis/site/v2/sports/{ESPN[sport]}/summary?event={eid}')
+        players = {}
+        _gstart[eid] = []
+        for tm in s.get('boxscore', {}).get('players', []):
+            for g in tm.get('statistics', []):
+                keys = g.get('keys') or []
+                if g.get('name') == 'goalies':
+                    played = [a for a in g.get('athletes', []) if not a.get('didNotPlay') and a.get('stats')]
+                    if played: _gstart[eid].append(' '.join(norm(played[0]['athlete']['displayName'])))
+                for a in g.get('athletes', []):
+                    nm = ' '.join(norm(a['athlete']['displayName']))
+                    rec = players.setdefault(nm, {'_team': tm['team']['abbreviation'], '_dnp': bool(a.get('didNotPlay'))})
+                    for k, v in zip(keys, a.get('stats', [])):
+                        rec[(g.get('name') or '') + ':' + k] = v
+                        rec.setdefault(k, v)
+        _box[eid] = players
+    return _box[eid]
+
+def num(v):
+    try: return float(str(v).split('-')[0].split('/')[0])
+    except: return None
+
+def find_player(pl, name):
+    want = norm(name)
+    for nm, rec in pl.items():
+        if nm.split() == want: return nm, rec
+    for nm, rec in pl.items():   # last name + first initial
+        p = nm.split()
+        if p and want and p[-1] == want[-1] and p[0][0] == want[0][0]: return nm, rec
+    return None, None
+
+def line_of(s):
+    m = re.search(r'(over|under)\s+(\d+(?:\.\d+)?)', s, re.I)
+    return (m.group(1).lower(), float(m.group(2))) if m else (None, None)
+
+def ou_res(side, line, val):
+    if val is None: return None
+    if val == line: return 'P'
+    return 'W' if (val > line) == (side == 'over') else 'L'
+
+def grade_item(sport, evs, it, cat):
+    """returns (res, actual) or (None, reason)"""
+    text = (it.get('match') or '') + ' ' + (it.get('team') or '') + ' ' + (it.get('name') or '')
+    ev = find_event(evs, text)
+    if not ev: return None, 'game not found'
+    if not ev['final']: return None, 'game not final'
+    cx = cancel_hit(sport, ev, it)
+    if cx: return 'P', cx
+    A, H = [t for t in ev['teams'] if not t['home']][0], [t for t in ev['teams'] if t['home']][0]
+    tot = A['score'] + H['score']
+    sc = f"{max(A, H, key=lambda t: t['score'])['name']} {max(A['score'], H['score'])}, {min(A, H, key=lambda t: t['score'])['name']} {min(A['score'], H['score'])}" + (' (OT)' if ev['ot'] and sport == 'NHL' else '')
+    mk = it.get('mk') or it.get('pick') or ''
+    low = mk.lower()
+    # ---- team / game markets ----
+    if cat['k'] == 'g' or it.get('name') in (None, '') or re.search(r'@| at | vs ', it.get('name', '')) or 'team total' in low or re.match(r'^[a-z .]+ (over|under) \d', low) and not find_player(box(sport, ev['id']), it.get('name', ''))[0]:
+        if 'team total' in low or ('points' in low and ('over' in low or 'under' in low) and cat['label'].startswith('Top 3 Team')) or cat['label'].startswith('Top 3 Team'):
+            t = which_team(ev, it.get('name', '') + ' ' + mk) or which_team(ev, it.get('name', ''))
+            side, ln = line_of(mk)
+            if not t or side is None: return None, 'team total unclear'
+            unit = {'NHL': 'Goal', 'NBA': 'Point', 'NFL': 'Point', 'CFB': 'Point'}[sport]
+            return ou_res(side, ln, t['score']), f"{t['score']} {unit}{'' if t['score'] == 1 else 's'}"
+        side, ln = line_of(mk)
+        if side:
+            return ou_res(side, ln, tot), f'{sc} ({tot})'
+        m = re.search(r'([+-]\d+(?:\.\d+)?)\s*(?:\(|$)', mk)
+        pickteam = which_team(ev, re.sub(r'(ml|moneyline|[+-]\d.*)$', '', mk, flags=re.I))
+        if not pickteam: return None, 'pick team unclear'
+        opp = [t for t in ev['teams'] if t is not pickteam][0]
+        diff = pickteam['score'] - opp['score']
+        if re.search(r'\b(ml|moneyline)\b', low) or not m:
+            return ('W' if diff > 0 else 'L'), sc
+        sp = float(m.group(1)); v = diff + sp
+        return ('P' if v == 0 else 'W' if v > 0 else 'L'), sc
+    # ---- player markets ----
+    pl = box(sport, ev['id'])
+    nm, rec = find_player(pl, it['name'])
+    if not rec or rec.get('_dnp'):
+        return 'P', 'Did Not Play · Void'
+    def g(*keys):
+        for k in keys:
+            if k in rec: return num(rec[k])
+        return None
+    side, ln = line_of(mk)
+    if sport == 'NHL':
+        goals, ast, shots, saves = g('goals'), g('assists'), g('shotsTotal'), g('goalies:saves', 'saves')
+        if 'save' in low:
+            if 'goalies:saves' not in rec: return 'P', 'Did Not Start · Void'
+            return ou_res(side, ln, saves), f'{int(saves)} Saves'
+        if 'anytime goal' in low: return ('W' if goals and goals >= 1 else 'L'), f"{int(goals or 0)} Goal{'' if goals == 1 else 's'}"
+        if 'sog' in low or 'shot' in low: return ou_res(side, ln, shots), f"{int(shots or 0)} Shot{'' if shots == 1 else 's'}"
+        if 'point' in low:
+            p = (goals or 0) + (ast or 0); return ou_res(side, ln, p), f"{int(p)} Point{'' if p == 1 else 's'}"
+    if sport == 'NBA':
+        for word, key, lab in (('rebound', 'rebounds', 'Reb'), ('assist', 'assists', 'Ast'), ('point', 'points', 'Pts'), ('three', 'threePointFieldGoalsMade-threePointFieldGoalsAttempted', '3PM')):
+            if word in low:
+                v = g(key); return ou_res(side, ln, v), f'{int(v or 0)} {lab}'
+    if sport in ('NFL', 'CFB'):
+        if 'anytime td' in low:
+            tds = sum(num(rec.get(k)) or 0 for k in ('rushing:rushingTouchdowns', 'receiving:receivingTouchdowns', 'kickReturns:kickReturnTouchdowns', 'puntReturns:puntReturnTouchdowns'))
+            return ('W' if tds >= 1 else 'L'), f"{int(tds)} TD"
+        if 'interception' in low:
+            v = num(rec.get('passing:interceptions')); return ('W' if (v or 0) >= 1 else 'L'), f'{int(v or 0)} INT'
+        if 'pass td' in low or 'passing td' in low:
+            v = num(rec.get('passing:passingTouchdowns')) or 0
+            need = int(re.search(r'(\d+)\+', mk).group(1)) if re.search(r'(\d+)\+', mk) else ln
+            return (('W' if v >= need else 'L') if side is None else ou_res(side, ln, v)), f'{int(v)} Pass TD'
+        for word, key, lab in (('receiving yard', 'receiving:receivingYards', 'Rec Yds'), ('rushing yard', 'rushing:rushingYards', 'Rush Yds'),
+                               ('passing yard', 'passing:passingYards', 'Pass Yds'), ('reception', 'receiving:receptions', 'Rec')):
+            if word in low:
+                v = num(rec.get(key)); return ou_res(side, ln, v), f'{int(v or 0)} {lab}'
+    return None, 'market not recognised: ' + mk
+
+CANCEL = re.compile(r"cancel if ([A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*){0,3})(?:\s*\([A-Z]{2,4}\))?\s+(does not|doesn't|do not|don't|is not|isn't)\s+(start|play|starting|playing)", re.I)
+
+def cancel_hit(sport, ev, it):
+    """A chat's cancel rule ('Cancel if Sorokin does not start') checked against the box score. Returns a void note or None."""
+    txt = ' '.join(str(it.get(k) or '') for k in ('why', 'inj', 'proj'))
+    for m in CANCEL.finditer(txt):
+        who = norm(m.group(1)); verb = m.group(3).lower()
+        if not who: continue
+        pl = box(sport, ev['id'])
+        last = who[-1]
+        if sport == 'NHL' and verb.startswith('start'):
+            starters = _gstart.get(ev['id']) or []
+            if not starters: return None            # no goalie data yet: leave it to a normal grade
+            if not any(s.split()[-1] == last for s in starters):
+                return f"Void: {m.group(1).strip()} did not start"
+        else:
+            nm, rec = find_player(pl, m.group(1))
+            if pl and (not rec or rec.get('_dnp')):
+                return f"Void: {m.group(1).strip()} did not play"
+    return None
+
+def grade_list(sport, evs, cats):
+    todo = []
+    for c in cats:
+        for it in c['items']:
+            if it.get('res') in ('W', 'L', 'P') and it.get('_auto') is None and it.get('actual'): continue
+            r, a = grade_item(sport, evs, it, c)
+            if r:
+                it['res'], it['actual'] = r, a
+                # game-card props: grade TD scorer / props into a short note only (not counted)
+            else:
+                todo.append((c['label'], it.get('name') or it.get('pick'), a))
+    return todo
+
+def cmd_grade(sport, date=None, hist_date=None):
+    h, m, d = load()
+    if hist_date:
+        S = next(x for x in d['history'] if x['sport'] == sport and x['date'] == hist_date)
+    else:
+        S = d['sports'][sport]
+    if not date:
+        date = (hist_date or d['today']).replace('-', '')
+    evs = [ev for dt in date.split(',') for ev in events(sport, dt)]
+    # include next day too (late games listed under next UTC day for some feeds)
+    todo = grade_list(sport, evs, S['cats'])
+    save(h, m, d)
+    rec = summary(S['cats'])
+    print(sport, date, rec)
+    for t in todo: print('  NEEDS MANUAL:', t)
+
+def slate_dates(S):
+    """YYYYMMDD dates to check: the slate's own date, else yesterday + today (ET) for week-long slates like NFL."""
+    for t in (S.get('slate'), S.get('when')):
+        m = re.search(r'(\d{1,2})/(\d{1,2})/(\d{2,4})', str(t or ''))
+        if m:
+            yr = int(m.group(3)); yr += 2000 if yr < 100 else 0
+            return [f'{yr:04d}{int(m.group(1)):02d}{int(m.group(2)):02d}']
+    n = now_et()
+    return [f'{n - datetime.timedelta(days=1):%Y%m%d}', f'{n:%Y%m%d}']
+
+def cmd_live():
+    h, m, d = load()
+    before = json.dumps(d['sports'], sort_keys=True)
+    for sport in ESPN:
+        S = d['sports'].get(sport)
+        if not S or not any(not it.get('res') for c in S.get('cats', []) for it in c['items']): continue
+        try:
+            evs = [ev for dt in slate_dates(S) for ev in events(sport, dt)]
+            grade_list(sport, evs, S['cats'])
+        except Exception as e:
+            print(sport, 'skipped:', e); continue
+        left = sum(1 for c in S['cats'] for it in c['items'] if not it.get('res'))
+        print(sport, summary(S['cats']), f'{left} still open')
+    if json.dumps(d['sports'], sort_keys=True) != before:
+        save(h, m, d); print('saved')
+    else:
+        print('no new grades')
+
+def profit(o):
+    o = str(o).replace('−', '-')
+    try: n = int(re.search(r'[+-]?\d+', o).group(0))
+    except: n = -110
+    return n / 100 if n > 0 else 100 / -n
+
+def summary(cats):
+    w = l = p = 0; u = 0.0
+    for c in cats:
+        for it in c['items']:
+            r = it.get('res')
+            if r == 'W': w += 1; u += profit(it['odds'])
+            elif r == 'L': l += 1; u -= 1
+            elif r == 'P': p += 1
+    return f'{w}-{l}-{p} {u:+.2f}u'
+
+def cmd_roll(sport, hist_date, label=None):
+    h, m, d = load()
+    S = d['sports'][sport]
+    graded = []
+    for c in S['cats']:
+        items = [i for i in c['items'] if i.get('res')]
+        if items: graded.append({**{k: v for k, v in c.items() if k != 'items'}, 'items': items})
+    left = sum(1 for c in S['cats'] for i in c['items'] if not i.get('res'))
+    if not graded and left:
+        print(f'nothing to roll for {sport}: {left} open picks on {S.get("slate")} (newer slate already loaded), left as is'); return
+    if left: print(f'WARNING: {left} ungraded items left out of history')
+    if graded:
+        d['history'] = [x for x in d['history'] if not (x['sport'] == sport and x['date'] == hist_date and x['slate'] == (label or S['slate']))]
+        d['history'].append({'sport': sport, 'slate': label or S['slate'], 'date': hist_date, 'cats': graded})
+    S['cats'] = []
+    S['status'] = ['Pending', 'Yesterday is graded. Today\'s picks post as soon as the chat posts them.']
+    save(h, m, d)
+    print('rolled', sport, label or S['slate'], summary(graded))
+
+def cmd_pending(sport, slate, when, nxt, note=''):
+    h, m, d = load()
+    d['sports'][sport].update(slate=slate, when=when, next=nxt, status=['Pending', note or 'Picks post as soon as the chat posts them.'], cats=[])
+    save(h, m, d)
+
+def cmd_void(sport, text, reason):
+    h, m, d = load(); n = 0
+    for c in d['sports'][sport]['cats']:
+        for it in c['items']:
+            if text.lower() in ((it.get('name') or '') + ' ' + (it.get('mk') or '') + ' ' + (it.get('pick') or '') + ' ' + (it.get('match') or '')).lower():
+                it['res'] = 'P'; it['actual'] = 'Void: ' + reason + ((' · ' + it['actual']) if it.get('actual') and not it['actual'].startswith('Void') else ''); n += 1
+    save(h, m, d); print('voided', n)
+
+def cmd_drop(sport, text):
+    h, m, d = load(); n = 0
+    for c in d['sports'][sport]['cats']:
+        k = len(c['items']); c['items'] = [it for it in c['items'] if text.lower() not in ((it.get('name') or '') + ' ' + (it.get('mk') or '') + ' ' + (it.get('pick') or '')).lower()]; n += k - len(c['items'])
+    d['sports'][sport]['cats'] = [c for c in d['sports'][sport]['cats'] if c['items']]
+    save(h, m, d); print('dropped', n)
+
+def cmd_day(today, posted):
+    h, m, d = load(); d['today'] = today; d['posted'] = posted; save(h, m, d)
+
+def cmd_show(sport=None):
+    _, _, d = load()
+    for k, S in d['sports'].items():
+        if sport and k != sport: continue
+        print(f"== {k} {S.get('slate')} [{S['status'][0]}] next: {S.get('next')}")
+        for c in S['cats']:
+            for it in c['items']:
+                print(f"   {c['label'][:18]:18} {(it.get('name') or it.get('match'))[:24]:24} {(it.get('mk') or it.get('pick'))[:26]:26} {it['odds']:>5} {it.get('res', '')} {it.get('actual', '')}")
+
+# ---------------- missed-post alarm ----------------
+STATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'state.json')
+MON = {m: i + 1 for i, m in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'])}
+
+def stamp_dt(txt):
+    """Parse a Posted stamp ('Wed 12/9/26 12:45 PM ET', 'Dec 9, 2026 4:30 PM ET') into a datetime (ET); None if unreadable."""
+    t = str(txt or '')
+    m = re.search(r'(\d{1,2})/(\d{1,2})/(\d{2,4})', t)
+    if m: mo, da, yr = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.search(r'([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})', t)
+        if not m or m.group(1).lower() not in MON: return None
+        mo, da, yr = MON[m.group(1).lower()], int(m.group(2)), int(m.group(3))
+    if yr < 100: yr += 2000
+    h = mi = 0
+    tm = re.search(r'(\d{1,2}):(\d{2})\s*([AP])M', t, re.I)
+    if tm: h = int(tm.group(1)) % 12 + (12 if tm.group(3).upper() == 'P' else 0); mi = int(tm.group(2))
+    try: return datetime.datetime(yr, mo, da, h, mi)
+    except ValueError: return None
+
+def has_games(sport, day):
+    try: return len(curl(f'https://site.api.espn.com/apis/site/v2/sports/{sport}/scoreboard?dates={day}').get('events', [])) > 0
+    except Exception: return None          # unknown: do not alarm on a failed lookup
+
+def cmd_late(now=None):
+    now = datetime.datetime.strptime(now, '%Y-%m-%dT%H:%M') if now else now_et()
+    st = json.load(open(STATE)); loaded = st.get('loaded', {}); done = st.get('alerted', [])
+    day = now.replace(hour=0, minute=0); ymd = now.strftime('%Y%m%d'); wd = now.weekday()      # Mon=0
+    at = lambda h, m=0: day.replace(hour=h, minute=m)
+    last = {k: stamp_dt(v) or datetime.datetime(2000, 1, 1) for k, v in loaded.items()}
+    out = []
+    def chk(sport, key, due, need, what):
+        aid = f'{sport}-{key}'
+        if now >= due and last.get(sport, datetime.datetime(2000, 1, 1)) < need and aid not in done: out.append((aid, f'{sport}: {what}'))
+    if now >= at(13, 30) and has_games('hockey/nhl', ymd): chk('NHL', 'final-' + ymd, at(13, 30), at(0), "today's picks usually post by 12:45 PM and nothing is up yet")
+    if now >= at(17, 15) and has_games('basketball/nba', ymd): chk('NBA', 'final-' + ymd, at(17, 15), at(16), "the 4:30 PM final hasn't posted")
+    for d, due, need, what in [(2, at(13, 30), at(0), "the Wednesday early look hasn't posted"), (3, at(16, 45), at(15), "the Thursday night final hasn't posted"),
+                               (6, at(12, 10), at(11), "the Sunday 11:45 AM final hasn't posted"), (6, at(15, 15), at(14, 30), "the Sunday late-games final hasn't posted"),
+                               (0, at(16, 45), at(15), "the Monday night final hasn't posted")]:
+        if wd == d and now >= due: chk('NFL', f'{due:%H%M}-' + ymd, due, need, what)
+    if wd in (2, 3, 4, 5) and now >= at(18, 45) if wd == 2 else wd in (3, 4, 5):
+        sat = day + datetime.timedelta(days=5 - wd); wed = day - datetime.timedelta(days=wd - 2)
+        if has_games('mma/ufc', f'{sat:%Y%m%d}'):
+            chk('UFC', f'early-{wed:%Y%m%d}', wed.replace(hour=18, minute=45), wed, "there's a card Saturday and no picks have posted this week")
+            if (wd == 4 and now >= at(18, 45)) or wd == 5: chk('UFC', f'final-{sat:%Y%m%d}', now, sat - datetime.timedelta(days=1), "the Friday final after weigh-ins hasn't posted")
+    for aid, msg in out: print('LATE ' + msg)
+    if not out: print('nothing late')
+    if out:
+        st['alerted'] = (done + [a for a, _ in out])[-60:]; json.dump(st, open(STATE, 'w'), indent=1)
+
+def cmd_test():
+    js = r"""
+const {JSDOM}=require('jsdom');const fs=require('fs');const errs=[];
+const dom=new JSDOM(fs.readFileSync(process.argv[1],'utf8'),{url:'https://sharp.test/',runScripts:'dangerously',pretendToBeVisual:true,beforeParse(w){w.scrollTo=()=>{};w.addEventListener('error',e=>errs.push(e.message));}});
+const w=dom.window,doc=w.document;const D=JSON.parse(doc.getElementById('picks-data').textContent);let n=0;
+for(const k of Object.keys(D.sports)){const ps=w.periods(k);for(let i=0;i<Math.max(1,ps.length);i++){try{w.go(k,null,i);n+=doc.querySelectorAll('.pk').length;}catch(e){errs.push(k+i+': '+e.message)}}
+ for(const c of D.sports[k].cats){try{w.go(k,c.label)}catch(e){errs.push(k+c.v+': '+e.message)}}}
+try{w.go('RECORD');if(!doc.querySelector('.hero h1'))errs.push('record: empty')}catch(e){errs.push('record: '+e.message)}
+w.go('HOME');if(D.updated&&!doc.querySelector('.upd'))errs.push('no updated stamp');console.log(JSON.stringify({cards:n,home:doc.querySelectorAll('.pk').length,errs}));process.exit(errs.length?1:0);
+"""
+    r = subprocess.run(['node', '-e', js, SITE], capture_output=True, text=True, env={**os.environ, 'NODE_PATH': subprocess.run(['npm', 'root', '-g'], capture_output=True, text=True).stdout.strip()})
+    print(r.stdout.strip() or r.stderr[-800:]); sys.exit(r.returncode)
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if not a: print(__doc__); sys.exit()
+    c = a[0]
+    if c == 'load': cmd_load(a[1])
+    elif c == 'grade':
+        rest = a[2:]; dates = next((x for x in rest if '-' not in x), None); hist = next((x for x in rest if '-' in x), None)
+        cmd_grade(a[1], dates, hist)
+    elif c == 'roll': cmd_roll(a[1], a[2], a[3] if len(a) > 3 else None)
+    elif c == 'pending': cmd_pending(*a[1:])
+    elif c == 'day': cmd_day(a[1], a[2])
+    elif c == 'void': cmd_void(a[1], a[2], a[3])
+    elif c == 'drop': cmd_drop(a[1], a[2])
+    elif c == 'show': cmd_show(a[1] if len(a) > 1 else None)
+    elif c == 'test': cmd_test()
+    elif c == 'live': cmd_live()
+    elif c == 'late': cmd_late(a[1] if len(a) > 1 else None)
+    else: print(__doc__)

@@ -1,0 +1,37 @@
+name: Live grading
+# Grades picks on sharppicksbets.github.io as soon as ESPN marks a game final.
+# Runs every 15 minutes from 3 PM to 1:45 AM ET (times below are UTC). Source of truth: Sharp Picks Tools bundle (tools/live-grade.yml).
+on:
+  schedule:
+    - cron: '7,22,37,52 20-23,0-6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: live-grade
+  cancel-in-progress: false
+jobs:
+  grade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Grade finished games
+        env:
+          SP_SITE: index.html
+          SP_NOBACKUP: '1'
+        run: |
+          set -e
+          npm i -g jsdom >/dev/null 2>&1
+          git config user.name "Sharp Picks"
+          git config user.email "Tylere41@users.noreply.github.com"
+          for try in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            python3 tools/sp.py live
+            if git diff --quiet -- index.html; then echo "nothing new to grade"; exit 0; fi
+            python3 tools/sp.py test
+            git commit -qam "Live grades $(date -u '+%F %H:%M')"
+            if git push -q origin HEAD:main; then echo "pushed"; exit 0; fi
+            echo "push raced with another update, retrying"; sleep 20
+          done
+          exit 1
