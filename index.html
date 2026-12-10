@@ -1369,7 +1369,7 @@ function card(k, cat, x, withSport) {
   const isGame = !!x.match;
   const th = theme(k, x, cat);
   const n = Number(x.conf) || 0;
-  const l1 = (k === 'UFC' ? [x.time, isGame ? x.match : x.name] : [isGame ? (x.tag || shortCat(cat.label)) : shortCat(cat.label), isGame ? x.match : x.team, x.time]).filter(Boolean).join(' · ');
+  const l1 = (k === 'UFC' ? [x.time, isGame ? x.match : x.name] : k === 'NFL' && x.kick ? [winShort(x), x.gm || (isGame ? x.match : x.team)] : [isGame ? (x.tag || shortCat(cat.label)) : shortCat(cat.label), isGame ? x.match : x.team, x.time]).filter(Boolean).join(' · ');
   const l2 = isGame ? x.pick : x.name;
   const l3 = isGame ? (x.proj ? 'Proj: ' + x.proj : '') : x.mk;
   const style = th.cls ? '' : ' style="--c1:' + th.c1 + ';--c2:' + th.c2 + ';--ink2:' + th.ink + '"';
@@ -1525,7 +1525,7 @@ function sportView(k) {
       const games = [...new Map(inW.filter((x) => x.gm).sort((a, b) => a.kick < b.kick ? -1 : 1).map((x) => [x.gm, x])).values()];
       const gm = games.some((x) => x.gm === st.gm[k]) ? st.gm[k] : 'all';
       if (wins.length > 1) h += '<div class="chips" id="chips"><button type="button" data-w="all" aria-pressed="' + (w === 'all') + '">All<i>' + all.length + '</i></button>' + wins.map((x) => '<button type="button" data-w="' + esc(x) + '" aria-pressed="' + (w === x) + '">' + esc(x) + '<i>' + all.filter((y) => nflWin(y) === x).length + '</i></button>').join('') + '</div>';
-      if (games.length > 1) h += '<label class="gsel"><span class="sr">Game</span><select id="gsel"><option value="all">All games' + (w === 'all' ? '' : ' (' + esc(w) + ')') + '</option>' + games.map((x) => '<option value="' + esc(x.gm) + '"' + (gm === x.gm ? ' selected' : '') + '>' + esc(x.gm + ' · ' + kickStr(x)) + '</option>').join('') + '</select></label>';
+      if (games.length > 1) h += '<label class="gsel"><span class="sr">Game</span><select id="gsel"><option value="all">All games</option>' + games.map((x) => '<option value="' + esc(x.gm) + '"' + (gm === x.gm ? ' selected' : '') + '>' + esc(w === 'all' ? x.gm + ' ' + winShort(x) : x.gm) + '</option>').join('') + '</select></label>';
       keep = (x) => (w === 'all' || nflWin(x) === w) && (gm === 'all' || x.gm === gm);
       groups.forEach((g) => { g.items = g.c.items.filter(keep); });
     } else groups.forEach((g) => { g.items = g.c.items; });
@@ -1555,6 +1555,7 @@ function nflWin(x) {
   if (t.dw === 'Sun') return t.h >= 19 ? 'SNF' : (t.h > 15 || (t.h === 15 && t.m >= 30)) ? 'Sunday 4 PM' : 'Sunday 1 PM';
   return 'Other';
 }
+function winShort(x) { const w = nflWin(x); return w === 'Sunday 1 PM' ? 'Sun 1 PM' : w === 'Sunday 4 PM' ? 'Sun 4 PM' : w === 'Other' ? kickStr(x) : w; }
 function kickStr(x) { const t = etParts(x.kick); return t ? t.dw + ' ' + ((t.h + 11) % 12 + 1) + ':' + String(t.m).padStart(2, '0') + ' ' + (t.h < 12 ? 'AM' : 'PM') : ''; }
 function stamp(link) {
   const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(DATA.updated || ''); if (!m) return '';
