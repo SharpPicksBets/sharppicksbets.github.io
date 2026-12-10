@@ -175,6 +175,8 @@ def cmd_load(path):
     note = ('Posted ' + meta['Posted'] + '. ' if meta.get('Posted') else '') + ('' if changes.lower().startswith('none') or not changes else 'Changes: ' + changes)
     S.update(slate=meta.get('Slate', S.get('slate', '')), status=[status, note.strip()], next=meta.get('Next Update', S.get('next', '')), cats=cats)
     if meta.get('Slate'): S['when'] = meta['Slate']
+    if sport == 'NFL': print('  kickoffs tagged:', tag_kicks(S))
+    if sport == 'UFC': print('  fight times tagged:', tag_ufc_times(S))
     save(h, m, d)
     print(sport, status, meta.get('Slate'), [(c['label'], len(c['items'])) for c in cats])
 
@@ -489,6 +491,72 @@ def cmd_show(sport=None):
             for it in c['items']:
                 print(f"   {c['label'][:18]:18} {(it.get('name') or it.get('match'))[:24]:24} {(it.get('mk') or it.get('pick'))[:26]:26} {it['odds']:>5} {it.get('res', '')} {it.get('actual', '')}")
 
+# ---------------- NFL kickoff tags (front-end groups by TNF / Sun 1 PM / Sun 4 PM / SNF / MNF and by game) ----------------
+def nfl_week_events(slate, year):
+    m = re.search(r'week\s*(\d+)', slate or '', re.I)
+    if not m: return []
+    try: sb = curl(f'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?seasontype=2&week={m.group(1)}&dates={year}')
+    except Exception: return []
+    out = []
+    for e in sb.get('events', []):
+        c = e['competitions'][0]; teams = []
+        for t in c['competitors']:
+            T = t['team']; ab = T.get('abbreviation', '').upper()
+            keys = {ab, ALIAS.get(ab, '')} | {k for k, v in ALIAS.items() if v == ab}
+            teams.append({'abbr': ab, 'keys': {k for k in keys if k}, 'nick': ' '.join(norm(T.get('name', ''))), 'loc': ' '.join(norm(T.get('location', ''))), 'home': t['homeAway'] == 'home'})
+        A = [t for t in teams if not t['home']][0]['abbr']; H = [t for t in teams if t['home']][0]['abbr']
+        out.append({'id': e['id'], 'date': e['date'], 'gm': f'{A} @ {H}', 'teams': teams})
+    return out
+
+def tag_kicks(S, year=None):
+    """Attach kick (ISO UTC), gm ('BUF @ GB') and gid to every NFL item it can match. Returns count tagged."""
+    year = year or now_et().year if now_et().month >= 3 else (year or now_et().year - 1)
+    evs = nfl_week_events(S.get('slate') or S.get('label') or '', year)
+    if not evs: return 0
+    n = 0
+    for c in S.get('cats', []):
+        for it in c['items']:
+            text = ' '.join(str(it.get(f) or '') for f in ('match', 'team', 'name', 'mk', 'pick'))
+            ev = find_event(evs, (it.get('match') or it.get('team') or '') + ' ') or find_event(evs, text)
+            if ev: it['kick'], it['gm'], it['gid'] = ev['date'], ev['gm'], ev['id']; n += 1
+    return n
+
+def tag_ufc_times(S):
+    """Estimated walkout time per fight from ESPN's bout order: each segment starts at its listed time,
+    then 25 min per 3-round fight and 35 min per 5-round fight before it. Returns count tagged."""
+    m = re.search(r'(\d{1,2})/(\d{1,2})/(\d{2,4})', S.get('slate') or '')
+    if not m: return 0
+    yr = int(m.group(3)); yr += 2000 if yr < 100 else 0
+    try: sb = curl(f'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates={yr}{int(m.group(1)):02d}{int(m.group(2)):02d}')
+    except Exception: return 0
+    from zoneinfo import ZoneInfo
+    bouts = []
+    for e in sb.get('events', []):
+        seg_t = {}
+        for c in e['competitions']:
+            start = datetime.datetime.strptime(c['date'], '%Y-%m-%dT%H:%MZ').replace(tzinfo=datetime.timezone.utc)
+            off = seg_t.get(c['date'], 0)
+            est = (start + datetime.timedelta(minutes=off)).astimezone(ZoneInfo('America/New_York'))
+            rounds = (c.get('format') or {}).get('regulation', {}).get('periods') or 3
+            seg_t[c['date']] = off + (35 if rounds >= 5 else 25)
+            mins = 5 * round(est.minute / 5); est = est.replace(minute=0) + datetime.timedelta(minutes=mins)
+            last = [norm(x['athlete']['displayName'])[-1] for x in c['competitors'] if norm(x['athlete']['displayName'])]
+            bouts.append((last, est.strftime('%a ') + est.strftime('%I:%M %p').lstrip('0') + ' (est.)'))
+    n = 0
+    for c in S.get('cats', []):
+        for it in c['items']:
+            words = set(norm((it.get('match') or '') + ' ' + (it.get('name') or '')))
+            for last, t in bouts:
+                if len(last) == 2 and all(w in words for w in last):
+                    it['time'] = t; n += 1; break
+    return n
+
+def cmd_kick():
+    h, m, d = load(); n = tag_kicks(d['sports']['NFL']); print('UFC fight times:', tag_ufc_times(d['sports']['UFC']))
+    for e in d.get('history', []):
+        if e['sport'] == 'NFL': n += tag_kicks(e)
+    save(h, m, d); print('tagged', n, 'NFL picks with their game')
+
 # ---------------- missed-post alarm ----------------
 STATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'state.json')
 MON = {m: i + 1 for i, m in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'])}
@@ -513,9 +581,8 @@ def has_games(sport, day):
     try: return len(curl(f'https://site.api.espn.com/apis/site/v2/sports/{sport}/scoreboard?dates={day}').get('events', [])) > 0
     except Exception: return None          # unknown: do not alarm on a failed lookup
 
-def cmd_late(now=None):
-    now = datetime.datetime.strptime(now, '%Y-%m-%dT%H:%M') if now else now_et()
-    st = json.load(open(STATE)); loaded = st.get('loaded', {}); done = st.get('alerted', [])
+def late_list(now, st, ignore_done=False):
+    loaded = st.get('loaded', {}); done = [] if ignore_done else st.get('alerted', [])
     day = now.replace(hour=0, minute=0); ymd = now.strftime('%Y%m%d'); wd = now.weekday()      # Mon=0
     at = lambda h, m=0: day.replace(hour=h, minute=m)
     last = {k: stamp_dt(v) or datetime.datetime(2000, 1, 1) for k, v in loaded.items()}
@@ -534,10 +601,58 @@ def cmd_late(now=None):
         if has_games('mma/ufc', f'{sat:%Y%m%d}'):
             chk('UFC', f'early-{wed:%Y%m%d}', wed.replace(hour=18, minute=45), wed, "there's a card Saturday and no picks have posted this week")
             if (wd == 4 and now >= at(18, 45)) or wd == 5: chk('UFC', f'final-{sat:%Y%m%d}', now, sat - datetime.timedelta(days=1), "the Friday final after weigh-ins hasn't posted")
+    return out
+
+def cmd_late(now=None):
+    now = datetime.datetime.strptime(now, '%Y-%m-%dT%H:%M') if now else now_et()
+    st = json.load(open(STATE)); done = st.get('alerted', [])
+    out = late_list(now, st)
     for aid, msg in out: print('LATE ' + msg)
     if not out: print('nothing late')
     if out:
         st['alerted'] = (done + [a for a, _ in out])[-60:]; json.dump(st, open(STATE, 'w'), indent=1)
+
+def rec_of(cats):
+    w = l = p = 0; u = 0.0
+    for c in cats:
+        for it in c['items']:
+            r = it.get('res')
+            if r == 'W': w += 1; u += profit(it['odds'])
+            elif r == 'L': l += 1; u -= 1
+            elif r == 'P': p += 1
+    return {'w': w, 'l': l, 'p': p, 'u': round(u, 2)}
+
+def cmd_status(out_path=None):
+    """Write status.json for the hub page: a light per sport, yesterday's and season records, alerts."""
+    now = now_et(); h, m, d = load(); st = json.load(open(STATE))
+    late = {msg.split(':', 1)[0]: msg.split(': ', 1)[1] for _, msg in late_list(now, st, ignore_done=True)}
+    hist = d.get('history', []); y = (now - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    sports = []
+    for k in ['NFL', 'CFB', 'NBA', 'NHL', 'UFC', 'MLB']:
+        S = d['sports'].get(k)
+        if not S: continue
+        stt = (S.get('status') or [''])[0]
+        launch = d.get('launch', '2026-12-07')
+        cats = [c for e in hist if e['sport'] == k and (e.get('date') or '') >= launch for c in e['cats']] + S.get('cats', [])
+        n_open = sum(1 for c in S.get('cats', []) for i in c['items'] if not i.get('res'))
+        yc = [c for e in hist if e['sport'] == k and e.get('date') == y for c in e['cats']]
+        if k in late: light, note = 'red', late[k]
+        elif stt in ('Locked',) or (stt == 'Pending' and not n_open and not S.get('cats')): light, note = 'gray', 'Off until ' + (S.get('next') or 'next slate')
+        else: light, note = 'green', 'On schedule'
+        sports.append({'k': k, 'light': light, 'note': note, 'slate': S.get('slate', ''), 'status': stt,
+                       'posted': st.get('loaded', {}).get(k, ''), 'next': S.get('next', ''), 'open': n_open,
+                       'season': rec_of(cats), 'yest': rec_of(yc) if yc else None})
+    tot = {'w': 0, 'l': 0, 'p': 0, 'u': 0.0}; yt = {'w': 0, 'l': 0, 'p': 0, 'u': 0.0}
+    for s_ in sports:
+        for a in 'wlpu': tot[a] += s_['season'][a]
+        if s_['yest']:
+            for a in 'wlpu': yt[a] += s_['yest'][a]
+    tot['u'] = round(tot['u'], 2); yt['u'] = round(yt['u'], 2)
+    res = {'launch': d.get('launch', '2026-12-07'), 'checked': now.strftime('%Y-%m-%dT%H:%M'), 'siteUpdated': d.get('updated', ''), 'yesterday': y,
+           'site': 'https://sharppicksbets.github.io', 'sports': sports, 'season': tot,
+           'yest': yt if any(s_['yest'] for s_ in sports) else None, 'openTotal': sum(s_['open'] for s_ in sports)}
+    path = out_path or os.path.join(os.path.dirname(STATE), 'status.json')
+    json.dump(res, open(path, 'w'), indent=1); print('wrote', path, '|', ', '.join(f"{s_['k']} {s_['light']}" for s_ in sports))
 
 def cmd_test():
     js = r"""
@@ -569,4 +684,6 @@ if __name__ == '__main__':
     elif c == 'test': cmd_test()
     elif c == 'live': cmd_live()
     elif c == 'late': cmd_late(a[1] if len(a) > 1 else None)
+    elif c == 'kick': cmd_kick()
+    elif c == 'status': cmd_status(a[1] if len(a) > 1 else None)
     else: print(__doc__)
