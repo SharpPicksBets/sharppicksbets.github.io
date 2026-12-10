@@ -35,7 +35,7 @@ body{margin:0;background:transparent;color:var(--ink);font:16px/1.5 var(--body);
 @keyframes zoomout{from{transform:scale(1.32)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.bg{transform:none}}
 @media (min-width:900px){.bg{background-position:50% 50%}}
-@media (max-width:899px){.bg{background-size:auto 50vh;background-position:50% 64px;transform-origin:50% 25%}.shade{background:linear-gradient(180deg,rgba(6,9,18,.05) 0%,rgba(6,9,18,.25) 35%,rgba(6,9,18,.75) 58%,#060912 72%)}}
+@media (max-width:899px){.bg{background-size:auto 50vh;background-position:calc(var(--fx,.5)*100%) calc(64px + 22vh - var(--fy,.5)*50vh);transform-origin:50% 25%}.shade{background:linear-gradient(180deg,rgba(6,9,18,.05) 0%,rgba(6,9,18,.25) 35%,rgba(6,9,18,.75) 58%,#060912 72%)}}
 .cred{width:100%;border-collapse:collapse;background:rgba(19,28,46,.92);border:1px solid var(--line);border-radius:16px;overflow:hidden;font-size:14px}
 .cred td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}.cred tr:first-child td{border-top:0}
 .cred a{color:#9cc7ff}.cred small{display:block;color:var(--mute)}
@@ -971,15 +971,19 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding
   "artist": "Matthew Nichols",
   "lic": "CC BY 2.0",
   "licurl": "https://creativecommons.org/licenses/by/2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Vaught-Hemingway_Stadium.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Vaught-Hemingway_Stadium.jpg",
+  "fx": 0.5,
+  "fy": 0.5
  },
  "BG:NBA": {
   "src": "img/bg-nba.jpg",
-  "venue": "ACC (4503558956) (NBA tab background)",
-  "artist": "Benson Kua from Toronto, Canada",
-  "lic": "CC BY-SA 2.0",
-  "licurl": "https://creativecommons.org/licenses/by-sa/2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:ACC_(4503558956).jpg"
+  "venue": "Madison Square Garden court (NBA tab background)",
+  "artist": "Ganley894 at English Wikipedia",
+  "lic": "Public domain",
+  "licurl": "",
+  "page": "https://commons.wikimedia.org/wiki/File:Madison_Square_Garden_court.jpg",
+  "fx": 0.36,
+  "fy": 0.72
  },
  "BG:UFC": {
   "src": "img/bg-ufc.jpg",
@@ -987,15 +991,19 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding
   "artist": "Ron Hall",
   "lic": "CC BY 2.0",
   "licurl": "https://creativecommons.org/licenses/by/2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:The_Former_HP_Pavillion_In_San_Jose_During_a_UFC_event.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:The_Former_HP_Pavillion_In_San_Jose_During_a_UFC_event.jpg",
+  "fx": 0.5,
+  "fy": 0.5
  },
  "BG:NHL": {
   "src": "img/bg-nhl.jpg",
-  "venue": "Panorama of Capital One Arena (NHL tab background)",
-  "artist": "Pachiscool11",
-  "lic": "CC0",
-  "licurl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
-  "page": "https://commons.wikimedia.org/wiki/File:Panorama_of_Capital_One_Arena.jpg"
+  "venue": "Nokia Arena after CBJ@COL 2022-11-04 (NHL tab background)",
+  "artist": "Otto Karikoski",
+  "lic": "CC BY-SA 4.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Nokia_Arena_after_CBJ@COL_2022-11-04.jpg",
+  "fx": 0.5,
+  "fy": 0.66
  },
  "BG:CFB": {
   "src": "img/bg-cfb.jpg",
@@ -1003,7 +1011,9 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding
   "artist": "Dawson Wagner",
   "lic": "CC BY 4.0",
   "licurl": "https://creativecommons.org/licenses/by/4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Stripe_out_Game_at_Bill_Snyder_Family_Stadium_01.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Stripe_out_Game_at_Bill_Snyder_Family_Stadium_01.jpg",
+  "fx": 0.55,
+  "fy": 0.55
  },
  "BG:NFL": {
   "src": "img/stadium-night.jpg",
@@ -1011,7 +1021,19 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding
   "artist": "Matthew Nichols",
   "lic": "CC BY 2.0",
   "licurl": "https://creativecommons.org/licenses/by/2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Vaught-Hemingway_Stadium.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Vaught-Hemingway_Stadium.jpg",
+  "fx": 0.5,
+  "fy": 0.5
+ },
+ "BG:MLB": {
+  "src": "img/bg-mlb.jpg",
+  "venue": "Yankee Stadium aerial from Blackhawk (MLB tab background)",
+  "artist": "Severin St. Martin",
+  "lic": "CC BY 2.0",
+  "licurl": "https://creativecommons.org/licenses/by/2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Yankee_Stadium_aerial_from_Blackhawk.jpg",
+  "fx": 0.47,
+  "fy": 0.55
  }
 }</script>
 
@@ -1445,6 +1467,7 @@ function montage() {
   if (el.dataset.src === p.src) return;
   el.dataset.src = p.src;
   el.style.backgroundImage = "url('" + p.src.replace(/'/g, '') + "')";
+  el.style.setProperty('--fx', p.fx == null ? 0.5 : p.fx); el.style.setProperty('--fy', p.fy == null ? 0.5 : p.fy);
   el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
 }
 function render() {
