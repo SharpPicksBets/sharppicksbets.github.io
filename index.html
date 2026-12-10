@@ -132,7 +132,7 @@ h2 small{font:500 15px/1 var(--body);color:var(--mute)}
 .info summary{cursor:pointer;display:inline;color:var(--soft);text-decoration:underline;text-underline-offset:3px;margin-left:6px}
 .info details{display:inline}.info details[open] p{margin:6px 0 0;color:var(--soft)}
 .gsel{display:flex;align-items:center;gap:8px;margin:4px 0 6px}
-.gsel select{flex:1;min-width:0;max-width:340px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:9px 12px;font:600 15px/1.2 var(--body)}
+.gsel select{flex:1;min-width:0;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:9px 12px;font:600 15px/1.2 var(--body)}
 .gsel select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .info em{font-style:normal;color:var(--mute)}
 
@@ -1401,7 +1401,7 @@ function card(k, cat, x, withSport) {
   '</details>';
 }
 // ---------- Routing ----------
-const st = { sport: 'HOME', idx: {}, cat: {}, win: {}, gm: {} };
+const st = { sport: 'HOME', idx: {}, cat: {}, win: {}, gm: {}, bt: {} };
 function go(sport, cat, back) {
   st.sport = sport || 'HOME';
   if (sport && DATA.sports[sport]) { const ps = periods(sport); st.idx[sport] = Math.max(0, ps.length - 1 - (Number(back) || 0)); }
@@ -1524,9 +1524,16 @@ function sportView(k) {
       const inW = all.filter((x) => w === 'all' || nflWin(x) === w);
       const games = [...new Map(inW.filter((x) => x.gm).sort((a, b) => a.kick < b.kick ? -1 : 1).map((x) => [x.gm, x])).values()];
       const gm = games.some((x) => x.gm === st.gm[k]) ? st.gm[k] : 'all';
+      const inG = inW.filter((x) => gm === 'all' || x.gm === gm);
+      const typeOf = new Map(); groups.forEach((g) => g.c.items.forEach((x) => typeOf.set(x, nflType(g.c, x))));
+      const types = TYPE_ORDER.filter((t) => inG.some((x) => typeOf.get(x) === t));
+      const bt = types.includes(st.bt[k]) ? st.bt[k] : 'all';
       if (wins.length > 1) h += '<div class="chips" id="chips"><button type="button" data-w="all" aria-pressed="' + (w === 'all') + '">All<i>' + all.length + '</i></button>' + wins.map((x) => '<button type="button" data-w="' + esc(x) + '" aria-pressed="' + (w === x) + '">' + esc(x) + '<i>' + all.filter((y) => nflWin(y) === x).length + '</i></button>').join('') + '</div>';
-      if (games.length > 1) h += '<label class="gsel"><span class="sr">Game</span><select id="gsel"><option value="all">All games</option>' + games.map((x) => '<option value="' + esc(x.gm) + '"' + (gm === x.gm ? ' selected' : '') + '>' + esc(w === 'all' ? x.gm + ' ' + winShort(x) : x.gm) + '</option>').join('') + '</select></label>';
-      keep = (x) => (w === 'all' || nflWin(x) === w) && (gm === 'all' || x.gm === gm);
+      h += '<div class="gsel">';
+      if (games.length > 1) h += '<label style="display:contents"><span class="sr">Game</span><select id="gsel"><option value="all">All games</option>' + games.map((x) => '<option value="' + esc(x.gm) + '"' + (gm === x.gm ? ' selected' : '') + '>' + esc(w === 'all' ? x.gm + ' ' + winShort(x) : x.gm) + '</option>').join('') + '</select></label>';
+      if (types.length > 1) h += '<label style="display:contents"><span class="sr">Bet type</span><select id="btsel"><option value="all">All bet types</option>' + types.map((t) => '<option value="' + esc(t) + '"' + (bt === t ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>';
+      h += '</div>';
+      keep = (x) => (w === 'all' || nflWin(x) === w) && (gm === 'all' || x.gm === gm) && (bt === 'all' || typeOf.get(x) === bt);
       groups.forEach((g) => { g.items = g.c.items.filter(keep); });
     } else groups.forEach((g) => { g.items = g.c.items; });
     const labels = byWin ? [] : [...new Set(groups.map((g) => g.c.label))];
@@ -1555,6 +1562,8 @@ function nflWin(x) {
   if (t.dw === 'Sun') return t.h >= 19 ? 'SNF' : (t.h > 15 || (t.h === 15 && t.m >= 30)) ? 'Sunday 4 PM' : 'Sunday 1 PM';
   return 'Other';
 }
+const TYPE_ORDER = ['Moneylines', 'Spreads', 'Game totals', 'Team totals', 'Anytime TD', 'QB 2+ Pass TD', 'QB INT', 'Player props'];
+function nflType(c, x) { const b = betType('NFL', c, x); if (b !== 'Player props') return b; const l = shortCat(c.label); return TYPE_ORDER.includes(l) ? l : 'Player props'; }
 function winShort(x) { const w = nflWin(x); return w === 'Sunday 1 PM' ? 'Sun 1 PM' : w === 'Sunday 4 PM' ? 'Sun 4 PM' : w === 'Other' ? kickStr(x) : w; }
 function kickStr(x) { const t = etParts(x.kick); return t ? t.dw + ' ' + ((t.h + 11) % 12 + 1) + ':' + String(t.m).padStart(2, '0') + ' ' + (t.h < 12 ? 'AM' : 'PM') : ''; }
 function stamp(link) {
@@ -1635,7 +1644,7 @@ function render() {
   const s = $('strip'); if (s) { const c = s.querySelector('[aria-current=true]'); if (c) s.scrollLeft = c.offsetLeft - s.clientWidth / 2 + c.clientWidth / 2; }
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) go(b.dataset.s); });
-$('main').addEventListener('change', (e) => { if (e.target.id === 'gsel') { st.gm[st.sport] = e.target.value; render(); const g = $('gsel'); if (g) g.focus(); } });
+$('main').addEventListener('change', (e) => { if (e.target.id === 'gsel' || e.target.id === 'btsel') { const id = e.target.id; (id === 'gsel' ? st.gm : st.bt)[st.sport] = e.target.value; render(); const g = $(id); if (g) g.focus(); } });
 $('main').addEventListener('click', (e) => {
   const k = st.sport;
   const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go, null, Number(g.dataset.back || 0)); return; }
