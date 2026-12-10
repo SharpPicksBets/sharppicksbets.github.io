@@ -972,6 +972,46 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding
   "lic": "CC BY 2.0",
   "licurl": "https://creativecommons.org/licenses/by/2.0",
   "page": "https://commons.wikimedia.org/wiki/File:Vaught-Hemingway_Stadium.jpg"
+ },
+ "BG:NBA": {
+  "src": "img/bg-nba.jpg",
+  "venue": "ACC (4503558956) (NBA tab background)",
+  "artist": "Benson Kua from Toronto, Canada",
+  "lic": "CC BY-SA 2.0",
+  "licurl": "https://creativecommons.org/licenses/by-sa/2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:ACC_(4503558956).jpg"
+ },
+ "BG:UFC": {
+  "src": "img/bg-ufc.jpg",
+  "venue": "The Former HP Pavillion In San Jose During a UFC event (UFC tab background)",
+  "artist": "Ron Hall",
+  "lic": "CC BY 2.0",
+  "licurl": "https://creativecommons.org/licenses/by/2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:The_Former_HP_Pavillion_In_San_Jose_During_a_UFC_event.jpg"
+ },
+ "BG:NHL": {
+  "src": "img/bg-nhl.jpg",
+  "venue": "Panorama of Capital One Arena (NHL tab background)",
+  "artist": "Pachiscool11",
+  "lic": "CC0",
+  "licurl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+  "page": "https://commons.wikimedia.org/wiki/File:Panorama_of_Capital_One_Arena.jpg"
+ },
+ "BG:CFB": {
+  "src": "img/bg-cfb.jpg",
+  "venue": "Stripe out Game at Bill Snyder Family Stadium 01 (CFB tab background)",
+  "artist": "Dawson Wagner",
+  "lic": "CC BY 4.0",
+  "licurl": "https://creativecommons.org/licenses/by/4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Stripe_out_Game_at_Bill_Snyder_Family_Stadium_01.jpg"
+ },
+ "BG:NFL": {
+  "src": "img/stadium-night.jpg",
+  "venue": "Vaught-Hemingway Stadium at night (home and NFL background)",
+  "artist": "Matthew Nichols",
+  "lic": "CC BY 2.0",
+  "licurl": "https://creativecommons.org/licenses/by/2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Vaught-Hemingway_Stadium.jpg"
  }
 }</script>
 
@@ -1400,9 +1440,12 @@ function creditsView() {
       (/^https:\/\//.test(p.page || '') ? '<small><a href="' + esc(p.page) + '" target="_blank" rel="noopener">Source</a></small>' : '') + '</td></tr>').join('') + '</tbody></table>';
 }
 function montage() {
-  const el = $('bg'); if (!el || el.dataset.on) return;
-  const p = PHOTOS['BG:NIGHT']; if (!p) return;
-  el.style.backgroundImage = "url('" + p.src.replace(/'/g, '') + "')"; el.dataset.on = '1';
+  const el = $('bg'); if (!el) return;
+  const p = PHOTOS['BG:' + st.sport] || PHOTOS['BG:NIGHT']; if (!p) return;
+  if (el.dataset.src === p.src) return;
+  el.dataset.src = p.src;
+  el.style.backgroundImage = "url('" + p.src.replace(/'/g, '') + "')";
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
 }
 function render() {
   const k = st.sport;
