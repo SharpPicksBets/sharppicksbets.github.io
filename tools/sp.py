@@ -64,6 +64,16 @@ def parse(text):
         if l.lower().startswith('top td scorer') and last is not None:
             p = [x.strip() for x in l.split(':', 1)[1].split('|')]
             last['td'] = [p[0], clean_odds(p[1]) if len(p) > 1 else '']; last['tdLabel'] = 'Top TD Scorer'; continue
+        pm = re.match(r'^(suggested top touchdown|proposed 2\s*[-–]\s*3 leg bet|proposed moonshot)\s*:\s*(.*)$', l, re.I)
+        if pm and last is not None:
+            p = [x.strip() for x in pm.group(2).rsplit('|', 1)]
+            val = [p[0], clean_odds(p[1]) if len(p) > 1 and re.search(r'\d', p[1]) else (p[1] if len(p) > 1 else '')]
+            if re.match(r'^\s*(n/?a|none)\s*$', p[0], re.I): continue
+            key = pm.group(1).lower()
+            if key.startswith('suggested'): last['td'] = val; last['tdLabel'] = 'Suggested Top Touchdown'
+            elif 'moonshot' in key: last['moon'] = val
+            else: last['parlay'] = val
+            continue
         if re.match(r'^top \d+ props\s*:', l, re.I) and last is not None:
             body = l.split(':', 1)[1]
             props = []

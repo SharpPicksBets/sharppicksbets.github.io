@@ -179,6 +179,8 @@ h3{font:700 19px/1.2 var(--cond);margin:22px 0 10px;color:var(--soft);letter-spa
 .xtra div{display:flex;justify-content:space-between;gap:10px;font-size:15px}
 .xtra small{display:block;font-size:13px;opacity:.75}
 .xtra .o{font:700 18px/1.2 var(--cond);flex:none}
+.xtra .combo .leg{display:block;padding-left:14px;position:relative}.xtra .combo .leg::before{content:'+';position:absolute;left:0;opacity:.6}
+.xtra .combo .leg:first-of-type::before{content:'•'}.xtra .moon small::after{content:' 🚀'}
 .final{margin-top:10px;font-size:14px;font-weight:600}
 .pk.W,.pk.L,.pk.P{box-shadow:0 8px 22px rgba(0,0,0,.35),inset 0 0 0 3px var(--rc)}
 .pk.W{--rc:#2fd27a}.pk.L{--rc:#ff5d5d}.pk.P{--rc:#a3acbd}
@@ -1367,6 +1369,11 @@ function card(k, cat, x, withSport) {
   let xtra = '';
   if (x.td && x.td[0]) xtra += '<div><span><small>' + esc(x.tdLabel || 'Top TD scorer') + '</small>' + esc(x.td[0]) + '</span><span class="o num">' + esc(x.td[1] || '') + '</span></div>';
   (x.props || []).forEach((p) => { xtra += '<div><span>' + esc(p[0]) + '</span><span class="o num">' + esc(p[1] || '') + '</span></div>'; });
+  [['parlay', 'Proposed 2-3 Leg Bet'], ['moon', 'Proposed Moonshot']].forEach(([f, lab]) => {
+    const v = x[f]; if (!v || !v[0]) return;
+    const legs = String(v[0]).split(/\s+\+\s+/).map((g) => '<span class="leg">' + esc(g) + '</span>').join('');
+    xtra += '<div class="combo ' + f + '"><span><small>' + lab + '</small>' + legs + '</span><span class="o num">' + esc(v[1] || '') + '</span></div>';
+  });
   const inj = x.inj && !/^none\.?$/i.test(x.inj) ? '<div class="inj"><span aria-hidden="true">⚠</span><span>' + esc(x.inj) + '</span></div>' : '';
   return '<details class="pk ' + (th.cls || '') + ' ' + (x.res || '') + '"' + style + '>' +
     (photo ? '<div class="ph" style="background-image:url(\'' + photo + '\')"></div>' : '') + '<div class="sh"></div>' +
