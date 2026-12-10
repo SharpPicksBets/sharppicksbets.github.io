@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  pages: write
 concurrency:
   group: live-grade
   cancel-in-progress: false
@@ -20,6 +21,7 @@ jobs:
         env:
           SP_SITE: index.html
           SP_NOBACKUP: '1'
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           npm i -g jsdom >/dev/null 2>&1
@@ -31,7 +33,7 @@ jobs:
             if git diff --quiet -- index.html; then echo "nothing new to grade"; exit 0; fi
             python3 tools/sp.py test
             git commit -qam "Live grades $(date -u '+%F %H:%M')"
-            if git push -q origin HEAD:main; then echo "pushed"; exit 0; fi
+            if git push -q origin HEAD:main; then echo "pushed"; gh api -X POST "repos/${{ github.repository }}/pages/builds" >/dev/null 2>&1 || true; exit 0; fi
             echo "push raced with another update, retrying"; sleep 20
           done
           exit 1
