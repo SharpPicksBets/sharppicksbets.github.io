@@ -40,6 +40,18 @@ body{margin:0;background:transparent;color:var(--ink);font:16px/1.5 var(--body);
 .cred td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}.cred tr:first-child td{border-top:0}
 .cred a{color:#9cc7ff}.cred small{display:block;color:var(--mute)}
 footer a{color:var(--soft)}
+/* UFC: dark and ominous. Same arena photo, drained of color, with a blood-red spotlight from above */
+html[data-s=UFC] .bg{filter:grayscale(1) contrast(1.35) brightness(.42)}
+html[data-s=UFC] .shade{background:
+  radial-gradient(38% 30% at 50% 0%,rgba(200,16,32,.55),transparent 70%),
+  radial-gradient(60% 45% at 50% 38%,rgba(120,0,10,.28),transparent 75%),
+  radial-gradient(140% 100% at 50% 40%,transparent 35%,rgba(0,0,0,.92) 85%),
+  linear-gradient(180deg,rgba(0,0,0,.15),rgba(0,0,0,.55) 60%,#030305 100%)!important}
+html[data-s=UFC]{background:#030305}
+html[data-s=UFC] .bar{background:rgba(5,4,6,.92)}
+html[data-s=UFC] .units div,html[data-s=UFC] .nav,html[data-s=UFC] .rows{background:rgba(10,6,8,.86)!important;border-color:rgba(200,16,32,.22)!important}
+html[data-s=UFC] .hero h1{text-shadow:0 0 18px rgba(220,20,40,.55)}
+
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:8px}
 .num{font-variant-numeric:tabular-nums}
@@ -1170,7 +1182,7 @@ const SP = {
   CFB: { name: 'CFB', full: 'College Football', acc: '#ff6b81', per: 'week' },
   NBA: { name: 'NBA', full: 'NBA', acc: '#ff8a3d', per: 'day' },
   NHL: { name: 'NHL', full: 'NHL', acc: '#5aa8ff', per: 'day' },
-  UFC: { name: 'UFC', full: 'UFC', acc: '#b18cff', per: 'event' },
+  UFC: { name: 'UFC', full: 'UFC', acc: '#e0203a', per: 'event' },
   MLB: { name: 'MLB', full: 'MLB', acc: '#ff6262', per: 'day' }
 };
 const SCHED = {
@@ -1475,6 +1487,7 @@ function render() {
   montage();
   if (k === 'CREDITS') { tabs(); $('main').innerHTML = creditsView(); document.title = 'Photo credits · Sharp Picks'; window.scrollTo(0, 0); return; }
   document.documentElement.style.setProperty('--acc', SP[k].acc);
+  document.documentElement.dataset.s = k;
   tabs();
   $('main').innerHTML = k === 'HOME' ? homeView() : sportView(k);
   document.title = k === 'HOME' ? 'Sharp Picks' : SP[k].full + ' picks · Sharp Picks';
