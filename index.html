@@ -184,6 +184,7 @@ h3{font:700 19px/1.2 var(--cond);margin:22px 0 10px;color:var(--soft);letter-spa
 .conf b{font:700 18px/1 var(--cond)}
 .proj{margin-top:10px;font-size:14px;opacity:.9}
 .why{margin:8px 0 0;font-size:15px;opacity:.95}
+.inj.watch{color:#bfe3ff}
 .inj{margin-top:8px;font-size:14px;display:flex;gap:6px;background:rgba(0,0,0,.22);border-radius:10px;padding:7px 10px;color:#ffe08a}
 .xtra{margin-top:10px;border-top:1px dashed rgba(127,127,127,.5);padding-top:10px;display:grid;gap:6px}
 .xtra div{display:flex;justify-content:space-between;gap:10px;font-size:15px}
@@ -1369,7 +1370,7 @@ function card(k, cat, x, withSport) {
   const isGame = !!x.match;
   const th = theme(k, x, cat);
   const n = Number(x.conf) || 0;
-  const l1 = (k === 'UFC' ? [x.time, isGame ? x.match : x.name] : k === 'NFL' && x.kick ? [winShort(x), x.gm || (isGame ? x.match : x.team)] : [isGame ? (x.tag || shortCat(cat.label)) : shortCat(cat.label), isGame ? x.match : x.team, x.time]).filter(Boolean).join(' · ');
+  const l1 = (k === 'UFC' ? [x.time, isGame ? x.match : x.name] : k === 'NFL' && x.kick ? [x.lean ? 'Early lean' : '', winShort(x), x.gm || (isGame ? x.match : x.team)] : [isGame ? (x.tag || shortCat(cat.label)) : shortCat(cat.label), isGame ? x.match : x.team, x.time]).filter(Boolean).join(' · ');
   const l2 = isGame ? x.pick : x.name;
   const l3 = isGame ? (x.proj ? 'Proj: ' + x.proj : '') : x.mk;
   const style = th.cls ? '' : ' style="--c1:' + th.c1 + ';--c2:' + th.c2 + ';--ink2:' + th.ink + '"';
@@ -1386,7 +1387,8 @@ function card(k, cat, x, withSport) {
     const legs = String(v[0]).split(/\s+\+\s+/).map((g) => '<span class="leg">' + esc(g) + '</span>').join('');
     xtra += '<div class="combo ' + f + '"><span><small>' + lab + '</small>' + legs + '</span><span class="o num">' + esc(v[1] || '') + '</span></div>';
   });
-  const inj = x.inj && !/^none\.?$/i.test(x.inj) ? '<div class="inj"><span aria-hidden="true">⚠</span><span>' + esc(x.inj) + '</span></div>' : '';
+  const inj = (x.inj && !/^none\.?$/i.test(x.inj) ? '<div class="inj"><span aria-hidden="true">⚠</span><span>' + esc(x.inj) + '</span></div>' : '') +
+    (x.watch ? '<div class="inj watch"><span aria-hidden="true">👀</span><span><b>Watch:</b> ' + esc(x.watch) + '</span></div>' : '');
   return '<details class="pk ' + (th.cls || '') + ' ' + (x.res || '') + '"' + style + '>' +
     (photo ? '<div class="ph" style="background-image:url(\'' + photo + '\')"></div>' : '') + '<div class="sh"></div>' +
     '<summary>' + badge +
@@ -1562,8 +1564,10 @@ function nflWin(x) {
   if (t.dw === 'Sun') return t.h >= 19 ? 'SNF' : (t.h > 15 || (t.h === 15 && t.m >= 30)) ? 'Sunday 4 PM' : 'Sunday 1 PM';
   return 'Other';
 }
-const TYPE_ORDER = ['Moneylines', 'Spreads', 'Game totals', 'Team totals', 'Anytime TD', 'QB 2+ Pass TD', 'QB INT', 'Player props'];
-function nflType(c, x) { const b = betType('NFL', c, x); if (b !== 'Player props') return b; const l = shortCat(c.label); return TYPE_ORDER.includes(l) ? l : 'Player props'; }
+const TYPE_ORDER = ['Moneylines', 'Spreads', 'Game totals', 'Team totals', 'Anytime TD', 'QB 2+ Pass TD', 'QB INT', 'Yards and catches', 'Player props'];
+function nflType(c, x) {
+  if (x.lean) { const t = String(x.mk || ''); return /anytime|\btd\b/i.test(t) && !/pass/i.test(t) ? 'Anytime TD' : /pass(ing)?\s*td/i.test(t) ? 'QB 2+ Pass TD' : /\bint/i.test(t) ? 'QB INT' : /yard|reception|catches/i.test(t) ? 'Yards and catches' : 'Player props'; }
+  const b = betType('NFL', c, x); if (b !== 'Player props') return b; const l = shortCat(c.label); return TYPE_ORDER.includes(l) ? l : 'Player props'; }
 function winShort(x) { const w = nflWin(x); return w === 'Sunday 1 PM' ? 'Sun 1 PM' : w === 'Sunday 4 PM' ? 'Sun 4 PM' : w === 'Other' ? kickStr(x) : w; }
 function kickStr(x) { const t = etParts(x.kick); return t ? t.dw + ' ' + ((t.h + 11) % 12 + 1) + ':' + String(t.m).padStart(2, '0') + ' ' + (t.h < 12 ? 'AM' : 'PM') : ''; }
 function stamp(link) {

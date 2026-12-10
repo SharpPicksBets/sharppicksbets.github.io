@@ -125,6 +125,12 @@ def parse(text):
             cur = {'v': SLUG.get(label, re.sub(r'\W+', '', label.lower())[:10]), 'label': label, 'k': 'g' if label in GAME_CATS else 'p', 'items': []}
             cats.append(cur); last = None
     cats = [c for c in cats if c['items']]
+    for c in cats:   # early leans: shown on the site with what to watch, never graded or counted
+        if 'lean' in c['label'].lower():
+            c['v'] = 'lean'
+            for it in c['items']:
+                it['lean'] = True
+                if it.get('inj'): it['watch'] = it.pop('inj')
     return meta, cats
 
 def tag_for(label, sport):
@@ -153,7 +159,7 @@ def cmd_load(path):
         for old in S['cats']:
             keep = []
             for it in old['items']:
-                if key_of(it) in newkeys: continue
+                if key_of(it) in newkeys or it.get('lean'): continue   # leans are replaced by each new post
                 nm = (it.get('name') or it.get('pick') or '').lower()
                 if pulled_txt and nm and nm in pulled_txt and not it.get('res'):
                     print('  dropped (pulled):', it.get('name') or it.get('pick')); continue
@@ -170,7 +176,7 @@ def cmd_load(path):
         if c['k'] == 'p':
             c['items'] = [it for it in c['items'] if ' '.join(norm(it.get('team', ''))) + '|' + ' '.join(norm(it.get('mk', ''))) not in gkeys]
     order = {lab: i for i, lab in enumerate(['Top Moneylines', 'Primetime Games', 'Top Games', 'Main Card Picks'])}
-    cats = sorted([c for c in cats if c['items']], key=lambda c: order.get(c['label'], 9))
+    cats = sorted([c for c in cats if c['items']], key=lambda c: 10 if 'lean' in c['label'].lower() else order.get(c['label'], 9))
     status = meta.get('Status', 'Final')
     note = ('Posted ' + meta['Posted'] + '. ' if meta.get('Posted') else '') + ('' if changes.lower().startswith('none') or not changes else 'Changes: ' + changes)
     S.update(slate=meta.get('Slate', S.get('slate', '')), status=[status, note.strip()], next=meta.get('Next Update', S.get('next', '')), cats=cats)
@@ -371,6 +377,7 @@ def grade_list(sport, evs, cats):
     todo = []
     for c in cats:
         for it in c['items']:
+            if it.get('lean'): continue   # early leans are never graded
             if it.get('res') in ('W', 'L', 'P') and it.get('_auto') is None and it.get('actual'): continue
             r, a = grade_item(sport, evs, it, c)
             if r:
