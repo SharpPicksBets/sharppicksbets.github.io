@@ -641,15 +641,16 @@ def prop_market(sport, cat, it):
         if 'pass' in t and 'yard' in t: return two('player_pass_yds')
         if 'reception' in t or 'catches' in t: return two('player_receptions')
         return None
+    both = lambda b: [b, b + '_alternate']   # main line + the books' alternate lines (e.g. NHL 1+ point lives only there)
     if sport == 'NHL':
         if 'anytime' in t or 'goal scorer' in t: return 'player_goal_scorer_anytime'
-        if 'shot' in t: return 'player_shots_on_goal'
-        if 'assist' in t: return 'player_assists'
-        if 'point' in t: return 'player_points'
+        if 'shot' in t: return both('player_shots_on_goal')
+        if 'assist' in t: return both('player_assists')
+        if 'point' in t: return both('player_points')
         return None
-    if 'rebound' in t and 'assist' in t and 'point' in t: return 'player_points_rebounds_assists'
+    if 'rebound' in t and 'assist' in t and 'point' in t: return both('player_points_rebounds_assists')
     for w, mk in (('three', 'player_threes'), ('3-pointer', 'player_threes'), ('rebound', 'player_rebounds'), ('assist', 'player_assists'), ('point', 'player_points')):
-        if w in t: return mk
+        if w in t: return both(mk)
     return None
 
 def match_price(books, mk, it):
