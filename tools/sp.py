@@ -515,6 +515,18 @@ def nfl_week_events(slate, year):
         out.append({'id': e['id'], 'date': e['date'], 'gm': f'{A} @ {H}', 'teams': teams})
     return out
 
+ROSTERS = {}
+def nfl_roster(abbr):
+    if abbr not in ROSTERS:
+        names = {}
+        try:
+            r = curl(f'https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/{abbr.lower()}/roster')
+            for g in r.get('athletes', []):
+                for a in g.get('items', []): names[' '.join(norm(a.get('displayName', '')))] = abbr
+        except Exception: pass
+        ROSTERS[abbr] = names
+    return ROSTERS[abbr]
+
 def tag_kicks(S, year=None):
     """Attach kick (ISO UTC), gm ('BUF @ GB') and gid to every NFL item it can match. Returns count tagged."""
     year = year or now_et().year if now_et().month >= 3 else (year or now_et().year - 1)
@@ -525,7 +537,12 @@ def tag_kicks(S, year=None):
         for it in c['items']:
             text = ' '.join(str(it.get(f) or '') for f in ('match', 'team', 'name', 'mk', 'pick'))
             ev = find_event(evs, (it.get('match') or it.get('team') or '') + ' ') or find_event(evs, text)
-            if ev: it['kick'], it['gm'], it['gid'] = ev['date'], ev['gm'], ev['id']; n += 1
+            if ev:
+                it['kick'], it['gm'], it['gid'] = ev['date'], ev['gm'], ev['id']; n += 1
+                if c['k'] == 'p' and it.get('name') and not re.search(r'\s(@|at|vs)\s|-', it['name']) and not re.search(r'\b(over|under)\b', it.get('mk') or '', re.I) or (c['k'] == 'p' and it.get('lean')):
+                    who = ' '.join(norm(it.get('name') or ''))
+                    for ab in ev['gm'].split(' @ '):
+                        if who in nfl_roster(ab): it['team'] = ab; break
     return n
 
 def tag_ufc_times(S):
@@ -572,9 +589,16 @@ def prop_market(sport, cat, it):
     t = ((it.get('mk') or '') + ' ' + (cat.get('label') or '')).lower()
     if 'team' in t and re.search(r'\b(over|under)\b', t): return 'team_totals'
     if sport == 'NFL':
+        alt = bool(re.search(r'\d\+', t))
+        two = lambda b: [b + '_alternate', b] if alt else [b]
         if 'anytime' in t and 'td' in t: return 'player_anytime_td'
-        if 'pass td' in t: return 'player_pass_tds'
+        if 'pass td' in t or 'passing td' in t: return 'player_pass_tds'
         if 'int' in t and 'qb' in t: return 'player_pass_interceptions'
+        if 'rush' in t and ('rec' in t) and 'yard' in t: return two('player_rush_reception_yds')
+        if 'rec' in t and 'yard' in t: return two('player_reception_yds')
+        if 'rush' in t and 'yard' in t: return two('player_rush_yds')
+        if 'pass' in t and 'yard' in t: return two('player_pass_yds')
+        if 'reception' in t or 'catches' in t: return two('player_receptions')
         return None
     if sport == 'NHL':
         if 'anytime' in t or 'goal scorer' in t: return 'player_goal_scorer_anytime'
@@ -590,9 +614,12 @@ def prop_market(sport, cat, it):
 def match_price(books, mk, it):
     """Return (price, book tag) for the pick's exact player, side and line, DK first, then FD, then Hard Rock."""
     who = norm(it.get('name') or ''); side, ln = line_of(it.get('mk') or '')
+    ms = re.search(r'(\d+(?:\.\d+)?)\+', it.get('mk') or '')
+    if side is None and ms and 'anytime' not in (it.get('mk') or '').lower(): side, ln = 'over', float(ms.group(1)) - 0.5   # "40+ yards" = Over 39.5
+    mks = mk if isinstance(mk, list) else [mk]
     for bk, tag in BOOKS:
         for mkt in (books.get(bk) or {}).get('markets', []):
-            if mkt['key'] != mk: continue
+            if mkt['key'] not in mks: continue
             for o in mkt.get('outcomes', []):
                 if norm(o.get('description') or '') != who and norm(o.get('name') or '') != who: continue
                 nm = (o.get('name') or '').lower()
@@ -618,8 +645,8 @@ def cmd_odds(dry=False):
         try: evs = curl(f'https://api.the-odds-api.com/v4/sports/{osk}/events?apiKey={key}')   # this call is free
         except Exception as e: print(sport, 'events lookup failed:', e); continue
         if not isinstance(evs, list): print(sport, 'odds api said:', str(evs)[:200]); continue
-        espn_teams = []
-        for day in {now_et().strftime('%Y%m%d'), (now_et() + datetime.timedelta(days=1)).strftime('%Y%m%d')}:
+        espn_teams = [t for ev in nfl_week_events(S.get('slate') or '', now_et().year if now_et().month >= 3 else now_et().year - 1) for t in ev['teams']] if sport == 'NFL' else []
+        for day in ({now_et().strftime('%Y%m%d'), (now_et() + datetime.timedelta(days=1)).strftime('%Y%m%d')} if sport != 'NFL' else set()):
             try: espn_teams += [t for ev in events(sport, day) for t in ev['teams']]
             except Exception: pass
         def oteam(nm):
@@ -630,10 +657,10 @@ def cmd_odds(dry=False):
         oevs = [{'id': e['id'], 'teams': [oteam(e.get('away_team', '')), oteam(e.get('home_team', ''))]} for e in evs]
         by_ev = {}
         for c, it in need:
-            ev = find_event(oevs, (it.get('team') or '') + ' ' + (it.get('match') or ''))
+            ev = find_event(oevs, ' '.join(x for x in ((it.get('gm') or '').replace(' @ ', ' '), it.get('team') or '', it.get('match') or '') if x))
             if ev: by_ev.setdefault(ev['id'], []).append((c, it, prop_market(sport, c, it)))
         for eid, rows in by_ev.items():
-            mkts = sorted({r[2] for r in rows})
+            mkts = sorted({x for r in rows for x in (r[2] if isinstance(r[2], list) else [r[2]])})
             url = (f'https://api.the-odds-api.com/v4/sports/{osk}/events/{eid}/odds?apiKey={key}'
                    f'&markets={",".join(mkts)}&oddsFormat=american&bookmakers={",".join(b for b, _ in BOOKS)}')
             if dry: print('would fetch', sport, eid, mkts, [r[1].get('name') for r in rows]); continue
