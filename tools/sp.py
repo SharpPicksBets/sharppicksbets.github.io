@@ -668,7 +668,17 @@ def match_price(books, mk, it):
                     if nm in ('yes', 'over') or norm(o.get('name') or '') == who:
                         if o.get('point') in (None, 0.5): return int(o['price']), tag
                 elif nm == side and o.get('point') == ln: return int(o['price']), tag
-    return None, None
+    # no book has the exact line: take the closest line on the same side (within 1.5), DK first
+    if side is None or ln is None: return None, None
+    best = None
+    for bk, tag in BOOKS:
+        for mkt in (books.get(bk) or {}).get('markets', []):
+            if mkt['key'] not in mks: continue
+            for o in mkt.get('outcomes', []):
+                if norm(o.get('description') or '') != who or (o.get('name') or '').lower() != side or o.get('point') is None: continue
+                gap = abs(float(o['point']) - ln)
+                if ln >= 10 and gap <= 1.5 and (best is None or gap < best[0]): best = (gap, int(o['price']), tag, float(o['point']))
+    return (best[1], best[2], best[3]) if best else (None, None)
 
 def cmd_odds(dry=False):
     keyf = os.path.join(os.path.dirname(STATE), 'secrets', 'odds_key.txt')
@@ -714,8 +724,13 @@ def cmd_odds(dry=False):
             books = {b['key']: b for b in data.get('bookmakers', [])} if isinstance(data, dict) else {}
             for c, it, mk in rows:
                 it['oddsTry'] = it.get('oddsTry', 0) + 1
-                pr, tag = match_price(books, mk, it)
-                if pr is not None: it['odds'] = (f'+{pr}' if pr > 0 else str(pr)) + ' ' + tag; filled += 1
+                got = match_price(books, mk, it); pr, tag = got[0], got[1]
+                if pr is None: continue
+                if len(got) == 3:   # the book's line moved: show today's real line and price, note what was posted
+                    newpt = got[2]; newtxt = ('%g' % newpt)
+                    it['moved'] = 'Line moved: posted at ' + (it.get('mk') or '') + ', books now have ' + newtxt + '.'
+                    it['mk'] = re.sub(r'\d+(?:\.\d+)?', newtxt, it.get('mk') or '', count=1)
+                it['odds'] = (f'+{pr}' if pr > 0 else str(pr)) + ' ' + tag; filled += 1
     if not dry:
         save(h, m, d)
         if left: st['odds_left'] = left; json.dump(st, open(STATE, 'w'), indent=1)
