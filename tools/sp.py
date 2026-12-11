@@ -182,6 +182,7 @@ def cmd_load(path):
     S.update(slate=meta.get('Slate', S.get('slate', '')), status=[status, note.strip()], next=meta.get('Next Update', S.get('next', '')), cats=cats)
     if meta.get('Slate'): S['when'] = meta['Slate']
     if sport == 'NFL': print('  kickoffs tagged:', tag_kicks(S))
+    if sport in ('NBA', 'NHL'): print('  start times tagged:', tag_day_kicks(sport, S))
     if sport == 'UFC': print('  fight times tagged:', tag_ufc_times(S))
     save(h, m, d)
     print(sport, status, meta.get('Slate'), [(c['label'], len(c['items'])) for c in cats])
@@ -209,7 +210,8 @@ def events(sport, date):
             words = set(norm(T.get('displayName', '')) + norm(T.get('shortDisplayName', '')) + norm(T.get('name', '')) + norm(T.get('location', '')))
             teams.append({'abbr': T.get('abbreviation', ''), 'keys': {k for k in keys if k}, 'words': words, 'nick': ' '.join(norm(T.get('name', '') or T.get('shortDisplayName', ''))), 'loc': ' '.join(norm(T.get('location', ''))),
                           'name': T.get('shortDisplayName') or T.get('name'), 'score': int(t.get('score') or 0), 'home': t['homeAway'] == 'home'})
-        out.append({'id': e['id'], 'final': e['status']['type'].get('completed', False), 'teams': teams, 'ot': e['status'].get('period', 0) > (3 if sport == 'NHL' else 4)})
+        A = [t['abbr'] for t in teams if not t['home']]; H = [t['abbr'] for t in teams if t['home']]
+        out.append({'date': e.get('date', ''), 'gm': (A[0] if A else '') + ' @ ' + (H[0] if H else ''), 'id': e['id'], 'final': e['status']['type'].get('completed', False), 'teams': teams, 'ot': e['status'].get('period', 0) > (3 if sport == 'NHL' else 4)})
     return out
 
 def team_hits(text, t):
@@ -616,8 +618,25 @@ def tag_ufc_times(S):
                     it['time'] = t; n += 1; break
     return n
 
+def tag_day_kicks(sport, S):
+    """NBA/NHL: attach kick (start time), gm ('NYI @ CAR') and gid to every pick whose game is on the slate date."""
+    ymd = slate_ymd(S)
+    if not ymd: return 0
+    try: evs = events(sport, ymd)
+    except Exception: return 0
+    n = 0
+    for c in S.get('cats', []):
+        for it in c['items']:
+            pair = re.split(r'\s+(?:@|at|vs\.?|v)\s+', it.get('match') or '', flags=re.I) if it.get('match') else []
+            ev = None
+            if len(pair) == 2:
+                ev = next((e for e in evs if any(team_hits(pair[0], t) for t in e['teams']) and any(team_hits(pair[1], t) for t in e['teams'])), None)
+            if not ev: ev = find_event(evs, ' '.join(str(it.get(f) or '') for f in ('match', 'team', 'name')))
+            if ev and ev.get('date'): it['kick'], it['gm'], it['gid'] = ev['date'], ev['gm'], ev['id']; n += 1
+    return n
+
 def cmd_kick():
-    h, m, d = load(); n = tag_kicks(d['sports']['NFL']); print('UFC fight times:', tag_ufc_times(d['sports']['UFC']))
+    h, m, d = load(); n = tag_kicks(d['sports']['NFL']); print('NBA/NHL start times:', tag_day_kicks('NBA', d['sports']['NBA']), tag_day_kicks('NHL', d['sports']['NHL'])); print('UFC fight times:', tag_ufc_times(d['sports']['UFC']))
     for e in d.get('history', []):
         if e['sport'] == 'NFL': n += tag_kicks(e)
     save(h, m, d); print('tagged', n, 'NFL picks with their game')
