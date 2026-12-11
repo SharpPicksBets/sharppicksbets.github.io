@@ -479,6 +479,47 @@ def cmd_void(sport, text, reason):
                 it['res'] = 'P'; it['actual'] = 'Void: ' + reason + ((' · ' + it['actual']) if it.get('actual') and not it['actual'].startswith('Void') else ''); n += 1
     save(h, m, d); print('voided', n)
 
+def slate_ymd(S):
+    m = re.search(r'(\d{1,2})/(\d{1,2})/(\d{2,4})', S.get('slate') or '') or re.search(r'([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})', S.get('slate') or '')
+    if not m: return None
+    if m.group(1).isdigit(): mo, da, yr = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else: mo, da, yr = MON.get(m.group(1).lower()), int(m.group(2)), int(m.group(3))
+    if not mo: return None
+    yr += 2000 if yr < 100 else 0
+    return f'{yr}{mo:02d}{da:02d}'
+
+def cmd_check(fix=True):
+    """Schedule check (Tyler Dec 10): every open NBA/NHL pick's game must be on that slate date's real ESPN schedule,
+    and every NFL pick must match a game of that week. Picks that fail are dropped (and printed). Run before every publish."""
+    h, m, d = load(); bad = []
+    for sport in ('NBA', 'NHL', 'NFL'):
+        S = d['sports'].get(sport)
+        if not S or not S.get('cats'): continue
+        if sport == 'NFL':
+            evs = nfl_week_events(S.get('slate') or '', now_et().year if now_et().month >= 3 else now_et().year - 1)
+        else:
+            ymd = slate_ymd(S)
+            if not ymd: print(sport, 'slate has no date:', S.get('slate')); continue
+            try: evs = events(sport, ymd)
+            except Exception as e: print(sport, 'schedule lookup failed, nothing dropped:', e); continue
+        if not evs: print(sport, 'no games found on the schedule for', S.get('slate'), '- nothing dropped, check by hand'); continue
+        for c in S['cats']:
+            keep = []
+            for it in c['items']:
+                if it.get('res'): keep.append(it); continue
+                text = ' '.join(str(it.get(f) or '') for f in ('gm', 'match', 'team', 'name', 'pick'))
+                pair = re.split(r'\s+(?:@|at|vs\.?|v)\s+', it.get('match') or '', flags=re.I) if it.get('match') else []
+                if len(pair) == 2:   # head-to-head pick: BOTH teams must be in the same real game
+                    ok = any(any(team_hits(pair[0], t) for t in ev['teams']) and any(team_hits(pair[1], t) for t in ev['teams']) for ev in evs)
+                else: ok = bool(find_event(evs, text))
+                if ok: keep.append(it)
+                else: bad.append(f"{sport}: {it.get('pick') or it.get('name')} ({it.get('match') or it.get('team')}) is not on the {S.get('slate')} schedule")
+            if fix: c['items'] = keep
+        if fix: S['cats'] = [c for c in S['cats'] if c['items']]
+    if fix and bad: save(h, m, d)
+    for b in bad: print('DROPPED ' + b if fix else 'NOT ON SCHEDULE ' + b)
+    if not bad: print('schedule check OK: every open pick is on its day\'s real schedule')
+
 def cmd_drop(sport, text):
     h, m, d = load(); n = 0
     for c in d['sports'][sport]['cats']:
@@ -808,6 +849,7 @@ if __name__ == '__main__':
     elif c == 'live': cmd_live()
     elif c == 'late': cmd_late(a[1] if len(a) > 1 else None)
     elif c == 'kick': cmd_kick()
+    elif c == 'check': cmd_check(not (len(a) > 1 and a[1] == 'dry'))
     elif c == 'odds': cmd_odds(len(a) > 1 and a[1] == 'dry')
     elif c == 'status': cmd_status(a[1] if len(a) > 1 else None)
     else: print(__doc__)
