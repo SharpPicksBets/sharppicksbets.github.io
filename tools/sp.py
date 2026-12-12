@@ -613,6 +613,20 @@ def player_team(sport, gm, name):
         if who in roster(sport, ab): return ESPN_AB.get(sport, {}).get(ab, ab)
     return None
 
+def short_proj(proj, teams):
+    """'Wizards 114, Hornets 110' -> 'WSH 114, CHA 110' (Tyler Dec 12: projected score on one line, initials only)."""
+    out = []
+    for seg in (proj or '').split(','):
+        m = re.match(r'\s*(.*?)\s+(\d+)\s*$', seg)
+        if not m: return None
+        w = set(norm(m.group(1))); hit = None
+        for t in teams:
+            tw = set(t.get('words') or []) | set(t.get('nick', '').split()) | set(t.get('loc', '').split()) | {k.lower() for k in t.get('keys', [])}
+            if w and w <= tw or (w & set(t.get('nick', '').split())): hit = t; break
+        if not hit: return None
+        out.append(f"{hit['abbr']} {m.group(2)}")
+    return ', '.join(out) if len(out) == 2 else None
+
 def tag_kicks(S, year=None):
     """Attach kick (ISO UTC), gm ('BUF @ GB') and gid to every NFL item it can match. Returns count tagged."""
     year = year or now_et().year if now_et().month >= 3 else (year or now_et().year - 1)
@@ -625,6 +639,9 @@ def tag_kicks(S, year=None):
             ev = find_event(evs, (it.get('match') or it.get('team') or '') + ' ') or find_event(evs, text)
             if ev:
                 it['kick'], it['gm'], it['gid'] = ev['date'], ev['gm'], ev['id']; n += 1
+                if it.get('proj'):
+                    sp_ = short_proj(it['proj'], ev.get('teams', []))
+                    if sp_: it['projs'] = sp_
                 if c['k'] == 'p' and it.get('name') and not re.search(r'\s(@|at|vs)\s|-', it['name']) and not re.search(r'\b(over|under)\b', it.get('mk') or '', re.I) or (c['k'] == 'p' and it.get('lean')):
                     who = ' '.join(norm(it.get('name') or ''))
                     for ab in ev['gm'].split(' @ '):
@@ -677,6 +694,9 @@ def tag_day_kicks(sport, S):
             if not ev: ev = find_event(evs, ' '.join(str(it.get(f) or '') for f in ('match', 'team', 'name')))
             if ev and ev.get('date'):
                 it['kick'], it['gm'], it['gid'] = ev['date'], ev['gm'], ev['id']; n += 1
+                if it.get('proj'):
+                    sp_ = short_proj(it['proj'], ev.get('teams', []))
+                    if sp_: it['projs'] = sp_
                 # Tyler Dec 12: a player's team comes from the real roster, never from the matchup order
                 if c['k'] == 'p' and it.get('name') and not re.search(r'\s(@|at|vs)\s|-', it['name']) and not re.search(r'\bteam\b', (it.get('mk') or '') + ' ' + c.get('label', ''), re.I):
                     tm = player_team(sport, ev['gm'], it['name'])
@@ -685,7 +705,7 @@ def tag_day_kicks(sport, S):
     return n
 
 def cmd_kick():
-    h, m, d = load(); n = tag_kicks(d['sports']['NFL']); print('NBA/NHL start times:', tag_day_kicks('NBA', d['sports']['NBA']), tag_day_kicks('NHL', d['sports']['NHL'])); print('UFC fight times:', tag_ufc_times(d['sports']['UFC']))
+    h, m, d = load(); n = tag_kicks(d['sports']['NFL']); print('NBA/NHL start times:', tag_day_kicks('NBA', d['sports']['NBA']), tag_day_kicks('NHL', d['sports']['NHL']), tag_day_kicks('CBB', d['sports']['CBB'])); print('UFC fight times:', tag_ufc_times(d['sports']['UFC']))
     for e in d.get('history', []):
         if e['sport'] == 'NFL': n += tag_kicks(e)
     save(h, m, d); print('tagged', n, 'NFL picks with their game')
