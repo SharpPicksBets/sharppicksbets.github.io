@@ -314,7 +314,9 @@ def grade_item(sport, evs, it, cat):
     mk = it.get('mk') or it.get('pick') or ''
     low = mk.lower()
     # ---- team / game markets ----
-    if cat['k'] == 'g' or it.get('name') in (None, '') or re.search(r'@| at | vs ', it.get('name', '')) or 'team total' in low or re.match(r'^[a-z .]+ (over|under) \d', low) and not find_player(box(sport, ev['id']), it.get('name', ''))[0]:
+    nm_ = it.get('name', '') or ''
+    two_teams = bool(re.search(r'\S\s*[-–]\s*\S', nm_)) and all(which_team(ev, x) for x in re.split(r'\s*[-–]\s*', nm_, maxsplit=1))   # 'Navy-Army' = game total, not a player
+    if two_teams or cat['k'] == 'g' or it.get('name') in (None, '') or re.search(r'@| at | vs ', it.get('name', '')) or 'team total' in low or re.match(r'^[a-z .]+ (over|under) \d', low) and not find_player(box(sport, ev['id']), it.get('name', ''))[0]:
         if 'team total' in low or ('points' in low and ('over' in low or 'under' in low) and cat['label'].startswith('Top 3 Team')) or cat['label'].startswith('Top 3 Team'):
             t = which_team(ev, it.get('name', '') + ' ' + mk) or which_team(ev, it.get('name', ''))
             side, ln = line_of(mk)
