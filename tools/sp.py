@@ -148,6 +148,24 @@ def key_of(it):
     who = ' '.join(norm(it.get('name') or it.get('match') or ''))
     return f"{who}|{side}|{nums}|{'' if side else words}" 
 
+def posted_to_utc(s):
+    """'Sun Dec 13, 2026 2:56 PM ET' / 'Sun 12/13/26 10:34 AM ET' -> '2026-12-13T19:56' (UTC, minutes), or '' if unparsable."""
+    try:
+        from zoneinfo import ZoneInfo
+        t = re.search(r'(\d{1,2}):(\d{2})\s*([AP]M)', s, re.I)
+        mo = {m: i + 1 for i, m in enumerate(['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'])}
+        a = re.search(r'\b([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})', s)
+        b = re.search(r'\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b', s)
+        if a and a.group(1).lower() in mo: y, M, D = int(a.group(3)), mo[a.group(1).lower()], int(a.group(2))
+        elif b: y, M, D = int(b.group(3)), int(b.group(1)), int(b.group(2)); y = y + 2000 if y < 100 else y
+        else: return ''
+        if not t: return ''
+        hh = int(t.group(1)) % 12 + (12 if t.group(3).upper() == 'PM' else 0)
+        dt = datetime.datetime(y, M, D, hh, int(t.group(2)), tzinfo=ZoneInfo('America/New_York'))
+        return dt.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M')
+    except Exception:
+        return ''
+
 def cmd_load(path):
     text = open(path).read()
     meta, cats = parse(text)
@@ -161,11 +179,16 @@ def cmd_load(path):
     same = meta.get('Slate') and meta.get('Slate').strip().lower() == (S.get('slate') or '').strip().lower() and S['cats']
     if same:
         newkeys = {key_of(it) for c in cats for it in c['items']}
+        posted_utc = posted_to_utc(meta.get('Posted', ''))
         for old in S['cats']:
             keep = []
             for it in old['items']:
                 if key_of(it) in newkeys or it.get('lean'): continue   # leans are replaced by each new post
-                if not it.get('res'):   # Tyler Dec 12: a new post fully replaces the open picks; only graded picks carry over
+                # Tyler Dec 12: a new post fully replaces the open picks; only graded picks carry over.
+                # Dec 13 fix: a pick whose game had already kicked off when the new post went up was locked in
+                # (NFL "1 PM Games Removed - All Nine Kicked Off (Picks Graded After Final)"), so it carries over too.
+                started = bool(posted_utc and it.get('kick') and it['kick'].replace('Z', '') <= posted_utc)
+                if not it.get('res') and not started:
                     continue
                 keep.append(it)
             if keep:
