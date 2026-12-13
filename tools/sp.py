@@ -409,12 +409,88 @@ def grade_list(sport, evs, cats):
                 todo.append((c['label'], it.get('name') or it.get('pick'), a))
     return todo
 
+
+# ---------------- UFC grading (ESPN mma/ufc scoreboard; Tyler Dec 12: grade fights as they finish) ----------------
+def _ascii(x):
+    import unicodedata
+    return unicodedata.normalize('NFKD', x or '').encode('ascii', 'ignore').decode().lower()
+
+def ufc_bouts(S):
+    m = re.match(r'\s*(\d{1,2})/(\d{1,2})/(\d{2,4})', S.get('slate', ''))
+    if not m: return []
+    y = int(m.group(3)); y = y + 2000 if y < 100 else y
+    ymd = f"{y}{int(m.group(1)):02d}{int(m.group(2)):02d}"
+    out = []
+    for e in curl(f'https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates={ymd}').get('events', []):
+        for c in e.get('competitions', []):
+            st = c.get('status', {}); f = [x['athlete']['displayName'] for x in c['competitors']]
+            win = next((x['athlete']['displayName'] for x in c['competitors'] if x.get('winner')), None)
+            meth = ''
+            for dtl in sorted(c.get('details') or [], key=lambda z: int(z.get('id', 0))):
+                t = dtl.get('type', {}).get('text', '')
+                if t.startswith('Unofficial Winner'): meth = t.replace('Unofficial Winner', '').strip()
+            clk = st.get('displayClock') or '0:00'
+            try: secs = int(clk.split(':')[0]) * 60 + int(clk.split(':')[1])
+            except Exception: secs = 0
+            sched = ((c.get('format') or {}).get('regulation') or {}).get('periods') or 3
+            out.append({'f': f, 'last': [norm(_ascii(n))[-1] for n in f], 'win': win, 'final': st.get('type', {}).get('completed', False),
+                        'rd': st.get('period') or 0, 'secs': secs, 'clock': clk, 'meth': meth, 'sched': sched})
+    return out
+
+def grade_ufc_item(it, bouts):
+    words = set(norm(_ascii(it.get('match', ''))))
+    b = next((b for b in bouts if all(l in words for l in b['last'])), None)
+    if not b: return None, 'fight not found'
+    if not b['final']: return None, 'fight not over'
+    dec = b['rd'] >= b['sched'] and b['secs'] >= 300 or 'decision' in b['meth'].lower()
+    how = 'Decision' if dec else ({'kotko': 'KO/TKO', 'submission': 'Submission'}.get(b['meth'].lower(), b['meth'] or 'Finish') + f" R{b['rd']} {b['clock']}")
+    wl = norm(_ascii(b['win']))[-1] if b['win'] else None
+    act = (f"{b['win'].split()[-1]} by {how}" if b['win'] else 'No Contest / Draw')
+    p = _ascii(it.get('pick', '')); mins = (b['rd'] - 1) * 5 + b['secs'] / 60
+    m = re.search(r"(doesn.?t|does not|won.?t) start round (\d)", p)
+    if m: return ('W' if b['rd'] < int(m.group(2)) else 'L'), act
+    m = re.search(r"\bstarts? round (\d)", p)
+    if m: return ('W' if b['rd'] >= int(m.group(1)) else 'L'), act
+    m = re.search(r'\b(over|under) (\d+(?:\.\d+)?) rounds?', p)
+    if m:
+        ln = float(m.group(2)) * 5
+        if abs(mins - ln) < 1e-9: return 'P', act
+        return ('W' if (mins > ln) == (m.group(1) == 'over') else 'L'), act
+    if 'distance' in p and not any(l in p.split() for l in b['last']): return ('W' if dec else 'L'), act
+    if not b['win']: return 'P', act + ' · Void'
+    mine = next((l for l in b['last'] if l in norm(p)), None)
+    if not mine: return None, 'pick fighter unclear'
+    won = mine == wl
+    if 'decision' in p or 'distance' in p: return ('W' if won and dec else 'L'), act
+    if re.search(r'ko|tko', p): return ('W' if won and not dec and 'sub' not in how.lower() else 'L'), act
+    if 'submission' in p: return ('W' if won and how.startswith('Submission') else 'L'), act
+    if 'finish' in p or 'inside the distance' in p: return ('W' if won and not dec else 'L'), act
+    return ('W' if won else 'L'), act
+
+def grade_ufc(S):
+    bouts = ufc_bouts(S); n = 0; todo = []
+    for c in S.get('cats', []):
+        for it in c['items']:
+            if it.get('lean') or (it.get('res') and not it.get('recheck')): continue   # a no-winner void is re-checked until ESPN shows a result
+            r, a = grade_ufc_item(it, bouts)
+            if r:
+                new = (r, a) != (it.get('res'), it.get('actual'))
+                it['res'], it['actual'] = r, a; n += new
+                if a.startswith('No Contest'): it['recheck'] = 1
+                else: it.pop('recheck', None)
+            elif a not in ('fight not over',): todo.append((it.get('match'), it.get('pick'), a))
+    return n, todo
+
 def cmd_grade(sport, date=None, hist_date=None):
     h, m, d = load()
     if hist_date:
         S = next(x for x in d['history'] if x['sport'] == sport and x['date'] == hist_date)
     else:
         S = d['sports'][sport]
+    if sport == 'UFC':
+        n, todo = grade_ufc(S); save(h, m, d); print('UFC graded', n, summary(S['cats']))
+        for t in todo: print('  NEEDS MANUAL:', t)
+        return
     if not date:
         date = (hist_date or d['today']).replace('-', '')
     evs = [ev for dt in date.split(',') for ev in events(sport, dt)]
@@ -448,6 +524,11 @@ def cmd_live():
             print(sport, 'skipped:', e); continue
         left = sum(1 for c in S['cats'] for it in c['items'] if not it.get('res'))
         print(sport, summary(S['cats']), f'{left} still open')
+    U = d['sports'].get('UFC')
+    if U and any(not it.get('res') for c in U.get('cats', []) for it in c['items']):
+        try:
+            n, todo = grade_ufc(U); print('UFC', summary(U['cats']), n, 'new')
+        except Exception as e: print('UFC skipped:', e)
     if json.dumps(d['sports'], sort_keys=True) != before:
         save(h, m, d); print('saved')
     else:
