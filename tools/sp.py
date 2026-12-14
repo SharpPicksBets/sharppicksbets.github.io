@@ -576,19 +576,24 @@ def summary(cats):
 def cmd_roll(sport, hist_date, label=None):
     h, m, d = load()
     S = d['sports'][sport]
-    graded = []
+    graded = []; keep = []
+    now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M')
     for c in S['cats']:
         items = [i for i in c['items'] if i.get('res')]
         if items: graded.append({**{k: v for k, v in c.items() if k != 'items'}, 'items': items})
-    left = sum(1 for c in S['cats'] for i in c['items'] if not i.get('res'))
+        # Tyler Dec 14: an open pick whose game hasn't started yet (e.g. Monday Night Football) stays on the site
+        later = [i for i in c['items'] if not i.get('res') and (i.get('kick') or '')[:16] > now]
+        if later: keep.append({**{k: v for k, v in c.items() if k != 'items'}, 'items': later})
+    left = sum(1 for c in S['cats'] for i in c['items'] if not i.get('res')) - sum(len(c['items']) for c in keep)
     if not graded and left:
         print(f'nothing to roll for {sport}: {left} open picks on {S.get("slate")} (newer slate already loaded), left as is'); return
     if left: print(f'WARNING: {left} ungraded items left out of history')
     if graded:
         d['history'] = [x for x in d['history'] if not (x['sport'] == sport and x['date'] == hist_date and x['slate'] == (label or S['slate']))]
         d['history'].append({'sport': sport, 'slate': label or S['slate'], 'date': hist_date, 'cats': graded})
-    S['cats'] = []
-    S['status'] = ['Pending', 'Yesterday is graded. Today\'s picks post as soon as the chat posts them.']
+    S['cats'] = keep
+    if keep: print('kept', sum(len(c['items']) for c in keep), 'open picks for games not started yet')
+    else: S['status'] = ['Pending', 'Yesterday is graded. Today\'s picks post as soon as the chat posts them.']
     save(h, m, d)
     print('rolled', sport, label or S['slate'], summary(graded))
 
