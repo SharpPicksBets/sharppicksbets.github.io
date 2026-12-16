@@ -260,6 +260,7 @@ details.sched li span{color:var(--soft)}
 .upd{margin:10px 2px 0;color:var(--soft);font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.9)}
 .upd button{color:var(--acc);font-weight:600;text-decoration:underline;text-underline-offset:3px;margin-left:8px}
 .units b.sm{font-size:22px;white-space:nowrap}
+.ysp{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px;align-items:center;font-size:15px}.ysp>span{color:var(--mute);margin-right:2px}.ysp a{background:rgba(19,28,46,.88);border:1px solid var(--line);border-radius:999px;padding:5px 11px;color:var(--ink,#fff);text-decoration:none;white-space:nowrap}.ysp a b{font:700 15px var(--cond);letter-spacing:.02em}.ysp em{font-style:normal;font-weight:700}
 .brk{background:rgba(19,28,46,.9);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .brk>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px;align-items:center;padding:12px 14px}
 .brk>div+div{border-top:1px solid var(--line)}
@@ -1353,22 +1354,31 @@ function pState(k, p) {
 // Units for a window, across all graded picks.
 function windowItems(sport, which) {
   const t = dt(TODAY), start = new Date(t);
-  if (which === 'Week') start.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+  let end = TODAY;
+  if (which === 'Yesterday') { start.setDate(t.getDate() - 1); end = iso(start); }
+  else if (which === 'Week') start.setDate(t.getDate() - ((t.getDay() + 6) % 7));
   else if (which === 'Month') start.setDate(1);
   else start.setMonth(0, 1);
   const s0 = iso(start) < LAUNCH ? LAUNCH : iso(start);
   let out = [];
   SPORTS.forEach((k) => {
     if (sport !== 'HOME' && sport !== k) return;
-    periods(k).forEach((p) => { p.ents.forEach((e) => { const d = e.past ? e.date : p.key.match(/^\d{4}-/) ? p.key : e.date; if (d >= s0 && d <= TODAY) out = out.concat(itemsOf(e.S).filter((x) => x.res)); }); });
+    periods(k).forEach((p) => { p.ents.forEach((e) => { const d = e.past ? e.date : p.key.match(/^\d{4}-/) ? p.key : e.date; if (d >= s0 && d <= end) out = out.concat(itemsOf(e.S).filter((x) => x.res).map((x) => (x._sp = k, x))); }); });
   });
   return out;
 }
 function unitsBar(sport) {
   const wk = sumRec(windowItems(sport, 'Week')), all = sumRec(windowItems(sport, 'Year')), dec = all.w + all.l;
   const box = (r, lab) => '<div><b style="color:' + (r.n ? colU(r.u) : 'var(--soft)') + '">' + (r.n ? fmtU(r.u) : '—') + '</b><small>' + lab + '</small><small class="num">' + (r.n ? recStr(r) : 'No grades') + '</small></div>';
-  return '<div class="units num">' + box(wk, 'This week') + box(all, 'Since ' + LAUNCH_TXT) +
-    '<div><b>' + (dec ? Math.round(100 * all.w / dec) + '%' : '—') + '</b><small>Win rate</small><small>since ' + LAUNCH_TXT + '</small></div></div>';
+  // Tyler Dec 15: lead with yesterday's net, then the week, then since launch (with win rate)
+  const yI = windowItems(sport, 'Yesterday'), y = sumRec(yI);
+  const since = '<div><b style="color:' + (all.n ? colU(all.u) : 'var(--soft)') + '">' + (all.n ? fmtU(all.u) : '—') + '</b><small>Since ' + LAUNCH_TXT + '</small><small class="num">' + (all.n ? recStr(all) + (dec ? ' · ' + Math.round(100 * all.w / dec) + '%' : '') : 'No grades') + '</small></div>';
+  let h = '<div class="units num">' + box(y, 'Yesterday') + box(wk, 'This week') + since + '</div>';
+  if (sport === 'HOME' && y.n) {
+    const by = SPORTS.map((k) => [k, sumRec(yI.filter((x) => x._sp === k))]).filter((a) => a[1].n);
+    h += '<div class="ysp num"><span>Yesterday</span>' + by.map((a) => '<a href="#' + a[0] + '" data-go="' + a[0] + '"><b style="color:' + SP[a[0]].acc + '">' + a[0] + '</b> ' + recStr(a[1]) + ' <em style="color:' + colU(a[1].u) + '">' + fmtU(a[1].u) + '</em></a>').join('') + '</div>';
+  }
+  return h;
 }
 
 // ---------- Pick card ----------
@@ -1602,7 +1612,8 @@ function sportView(k) {
     if (byWin) {
       const all = []; groups.forEach((g) => g.c.items.forEach((x) => all.push(x)));
       const wins = WIN_ORDER.filter((w) => all.some((x) => nflWin(x) === w));
-      const w = wins.includes(st.win[k]) ? st.win[k] : 'all';
+      const nextW = wins.find((x) => all.some((y) => nflWin(y) === x && !y.res)) || 'all';   // Tyler Dec 15: open on the window that's up next (MNF on Monday)
+      const w = st.win[k] === 'all' ? 'all' : wins.includes(st.win[k]) ? st.win[k] : nextW;
       const inW = all.filter((x) => w === 'all' || nflWin(x) === w);
       const games = [...new Map(inW.filter((x) => x.gm).sort((a, b) => a.kick < b.kick ? -1 : 1).map((x) => [x.gm, x])).values()];
       const gm = games.some((x) => x.gm === st.gm[k]) ? st.gm[k] : 'all';
@@ -1735,7 +1746,7 @@ $('main').addEventListener('change', (e) => { if (e.target.id === 'gsel' || e.ta
 $('main').addEventListener('click', (e) => {
   const k = st.sport;
   const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go, null, Number(g.dataset.back || 0)); return; }
-  const a = e.target.closest('button[data-step]'); if (a && !a.disabled) { st.idx[k] = (st.idx[k] == null ? periods(k).length - 1 : st.idx[k]) + Number(a.dataset.step); st.cat[k] = 'all'; st.win[k] = 'all'; st.gm[k] = 'all'; render(); syncHash(); return; }
+  const a = e.target.closest('button[data-step]'); if (a && !a.disabled) { st.idx[k] = (st.idx[k] == null ? periods(k).length - 1 : st.idx[k]) + Number(a.dataset.step); st.cat[k] = 'all'; delete st.win[k]; st.gm[k] = 'all'; render(); syncHash(); return; }
   const d = e.target.closest('button[data-i]'); if (d) { st.idx[k] = Number(d.dataset.i); st.cat[k] = 'all'; render(); syncHash(); return; }
   const c = e.target.closest('button[data-c]'); if (c) { st.cat[k] = c.dataset.c; render(); return; }
   const wb = e.target.closest('button[data-w]'); if (wb) { st.win[k] = wb.dataset.w; st.gm[k] = 'all'; render(); }
