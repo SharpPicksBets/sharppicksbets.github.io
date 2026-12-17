@@ -18,12 +18,12 @@ import json, re, sys, os, shutil, subprocess, unicodedata, datetime, copy
 
 SITE = os.environ.get('SP_SITE', '/home/claude/sharp/site/index.html')
 PAT = re.compile(r'(<script id="picks-data" type="application/json">)(.*?)(</script>)', re.S)
-GAME_CATS = {'Top Moneylines', 'Primetime Games', 'Top Games', 'Main Card Picks', 'Prelim Picks', 'Early Prelim Picks', 'Every Game Sides', 'Top Parlay Favorites'}
+GAME_CATS = {'Top Moneylines', 'Primetime Games', 'Top Games', 'Main Card Picks', 'Prelim Picks', 'Early Prelim Picks', 'Every Game Sides', 'Top Parlay Favorites', 'Top 3 Regulation Winners'}
 SLUG = {'Top Moneylines': 'ml', 'Primetime Games': 'prime', 'Top Games': 'games', 'Top 5 Over/Unders': 'ou', 'Top 3 Team Overs': 'tto',
         'Top 3 Team Unders': 'ttu', 'Top 3 Anytime Goal': 'goal', 'Top 3 Shots On Goal': 'sog', 'Top 3 Points O/U': 'pts',
         'Top 3 Point Unders': 'ptsu', 'Top 3 Goalie Saves': 'saves', 'Top 5 Points': 'pts', 'Top 3 Rebounds': 'reb',
         'Top 3 Assists': 'ast', 'Top 5 Anytime TD': 'td', 'Top 3 QB 2+ Pass TD': 'ptd', 'Top 3 QB INT': 'int',
-        'Main Card Picks': 'main', 'Every Game Sides': 'sides', 'Every Game Totals': 'ou', 'Prelim Picks': 'prelim', 'Early Prelim Picks': 'eprelim', 'Top 3 Method Of Win': 'method', 'Top 3 Round Totals': 'rounds', 'Top Parlay Favorites': 'parlay'}
+        'Main Card Picks': 'main', 'Every Game Sides': 'sides', 'Every Game Totals': 'ou', 'Prelim Picks': 'prelim', 'Early Prelim Picks': 'eprelim', 'Top 3 Method Of Win': 'method', 'Top 3 Round Totals': 'rounds', 'Top Parlay Favorites': 'parlay', 'Top 3 Regulation Winners': 'reg'}
 ESPN = {'NHL': 'hockey/nhl', 'NBA': 'basketball/nba', 'NFL': 'football/nfl', 'CFB': 'football/college-football', 'CBB': 'basketball/mens-college-basketball'}
 ALIAS = {'NJD': 'NJ', 'SJS': 'SJ', 'TBL': 'TB', 'LAK': 'LA', 'UTA': 'UTAH', 'WAS': 'WSH', 'GS': 'GSW', 'NO': 'NOP', 'NY': 'NYK', 'SA': 'SAS', 'PHO': 'PHX', 'UTAH': 'UTA'}
 
@@ -329,8 +329,7 @@ def grade_item(sport, evs, it, cat):
     ev = find_event(evs, text)
     if not ev: return None, 'game not found'
     if not ev['final']: return None, 'game not final'
-    cx = cancel_hit(sport, ev, it)
-    if cx: return 'P', cx
+    # Tyler Dec 17: every posted pick stands - chat cancel conditions ("cancel if X doesn't start") no longer void picks
     A, H = [t for t in ev['teams'] if not t['home']][0], [t for t in ev['teams'] if t['home']][0]
     tot = A['score'] + H['score']
     sc = f"{max(A, H, key=lambda t: t['score'])['name']} {max(A['score'], H['score'])}, {min(A, H, key=lambda t: t['score'])['name']} {min(A['score'], H['score'])}" + (' (OT)' if ev['ot'] and sport == 'NHL' else '')
@@ -350,10 +349,13 @@ def grade_item(sport, evs, it, cat):
         if side:
             return ou_res(side, ln, tot), f'{sc} ({tot})'
         m = re.search(r'([+-]\d+(?:\.\d+)?)\s*(?:\(|$)', mk)
-        pickteam = which_team(ev, re.sub(r'(ml|moneyline|[+-]\d.*)$', '', mk, flags=re.I))
+        reg = sport == 'NHL' and bool(re.search(r'regulation|60[- ]?min|3[- ]?way', low + ' ' + cat['label'].lower()))
+        pickteam = which_team(ev, re.sub(r'(ml|moneyline|[+-]\d.*)$', '', re.sub(r'\(.*?\)|\bin regulation\b|\bregulation\b|60[- ]?min(ute)?s?|3[- ]?way', '', mk, flags=re.I).strip(), flags=re.I))
         if not pickteam: return None, 'pick team unclear'
         opp = [t for t in ev['teams'] if t is not pickteam][0]
         diff = pickteam['score'] - opp['score']
+        if reg:   # Tyler Dec 17: regulation winner = must win in the first 60 minutes; OT or shootout = loss
+            return ('W' if diff > 0 and not ev['ot'] else 'L'), sc + (' · went to OT' if ev['ot'] else '')
         if re.search(r'\b(ml|moneyline)\b', low) or not m:
             return ('W' if diff > 0 else 'L'), sc
         sp = float(m.group(1)); v = diff + sp
