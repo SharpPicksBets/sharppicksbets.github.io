@@ -90,9 +90,13 @@ def parse(text):
         if '|' in l and re.match(r'^\d+\s*\|', l):
             f = [x.strip() for x in l.split('|')]
             if cur is None: continue
-            if cur['k'] == 'g':
+            tgt = cur
+            # a props table tucked inside Primetime Games (NFL Dec 17): later game rows (time + projected score) go back to the games table
+            if cur['k'] == 'p' and len(f) > 7 and re.search(r'\d:\d\d\s*[AP]M', f[2], re.I) and re.match(r'^\D+\d+,\s*\D+\d+$', f[3]):
+                tgt = next((c for c in reversed(cats) if c['k'] == 'g'), cur)
+            if tgt['k'] == 'g':
                 # # | Matchup | Time | Projected | Pick | Odds | Conf | Why [| Injury]
-                it = {'tag': tag_for(cur['label'], meta.get('Sport', '')), 'time': f[2], 'match': f[1], 'proj': f[3], 'pick': f[4],
+                it = {'tag': tag_for(tgt['label'], meta.get('Sport', '')), 'time': f[2], 'match': f[1], 'proj': f[3], 'pick': f[4],
                       'odds': clean_odds(f[5]), 'conf': int(re.sub(r'\D', '', f[6]) or 0), 'why': f[7] if len(f) > 7 else ''}
                 if len(f) > 8 and f[8] and f[8].lower() != 'none': it['inj'] = f[8]
                 if not re.search(r'\d:\d\d|TBD|TBA', f[2], re.I):
@@ -103,7 +107,7 @@ def parse(text):
                 it = {'name': f[1], 'team': f[2], 'mk': f[3], 'odds': clean_odds(f[4]), 'conf': int(re.sub(r'\D', '', f[5]) or 0),
                       'why': f[6] if len(f) > 6 else ''}
                 if len(f) > 7 and f[7] and f[7].lower() != 'none': it['inj'] = f[7]
-            cur['items'].append(it); last = it; continue
+            tgt['items'].append(it); last = it; continue
         hm = re.match(r'^(.{3,40}?)\s+[—–-]\s+(.*)$', l) if '|' not in l else None
         if hm and (hm.group(1) in SLUG or hm.group(1) in GAME_CATS):
             t = re.search(r'(\d{1,2}:\d{2}\s*[AP]M)', hm.group(2)); meta['_time'] = t.group(1) if t else ''
