@@ -260,6 +260,7 @@ details.sched li span{color:var(--soft)}
 .upd{margin:10px 2px 0;color:var(--soft);font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.9)}
 .upd button{color:var(--acc);font-weight:600;text-decoration:underline;text-underline-offset:3px;margin-left:8px}
 .units b.sm{font-size:22px;white-space:nowrap}
+.mid .l4{margin-top:5px;font-size:14px;font-weight:600;display:inline-block;background:rgba(0,0,0,.28);border-radius:8px;padding:3px 8px;max-width:100%;line-height:1.3}.l4 b{color:#ffd76a}.l4 .more-hint{opacity:.8;font-weight:500}
 .ysp{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px;align-items:center;font-size:15px}.ysp>span{color:var(--mute);margin-right:2px}.ysp a{background:rgba(19,28,46,.88);border:1px solid var(--line);border-radius:999px;padding:5px 11px;color:var(--ink,#fff);text-decoration:none;white-space:nowrap}.ysp a b{font:700 15px var(--cond);letter-spacing:.02em}.ysp em{font-style:normal;font-weight:700}
 .brk{background:rgba(19,28,46,.9);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .brk>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px;align-items:center;padding:12px 14px}
@@ -1451,10 +1452,13 @@ function card(k, cat, x, withSport) {
   const photo = th.photo ? esc(th.photo.src) : '';
   const badge = '<div class="badge"' + (photo && !th.cls ? ' style="background-image:url(\'' + photo + '\')"' : '') + '><b>' + esc(th.badge[0]) + (th.badge[1] ? '<small>' + esc(th.badge[1]) + '</small>' : '') + '</b></div>';
   const u = units(x);
-  const book = (String(x.odds || '').match(/\b(DK|FD|HR)\b/) || [])[1];
+  const book = (String(x.odds || '').match(/\b(DK|FD|HR)\b/) || [])[1] || (/\d/.test(String(x.odds || '')) ? (String(x.why || '').match(/\b(DK|FD|HR) price\b/) || [])[1] : null);   // NFL/CFB name the book in the Why
   const oddsTxt = String(x.odds || '—').replace(/\s*\b(DK|FD|HR)\b/, '');
   const oddsSub = x.res ? (x.res === 'P' ? 'push' : fmtU(u)) : book ? { DK: 'DraftKings', FD: 'FanDuel', HR: 'Hard Rock' }[book] : /\d/.test(oddsTxt) ? 'odds' : 'no line yet';
   const stampTxt = { W: 'CASHED', L: 'LOST', P: 'PUSH' }[x.res];
+  // Tyler Dec 17: the touchdown pick and parlays were hidden inside the card - show them on its face
+  const combos = ['parlay', 'moon'].filter((f) => x[f] && x[f][0]).length;
+  const l4 = (x.td && x.td[0]) || combos ? '<div class="l4">' + (x.td && x.td[0] ? '<b>TD:</b> ' + esc(x.td[0]) + (x.td[1] && /\d/.test(x.td[1]) ? ' <span class="num">' + esc(x.td[1]) + '</span>' : '') : '') + (combos ? '<span class="more-hint">' + (x.td && x.td[0] ? ' · ' : '') + '+' + combos + ' parlay' + (combos > 1 ? 's' : '') + ' inside</span>' : '') + '</div>' : '';
   let xtra = '';
   if (x.td && x.td[0]) xtra += '<div><span><small>' + esc(x.tdLabel || 'Top TD scorer') + '</small>' + esc(x.td[0]) + '</span><span class="o num">' + esc(x.td[1] || '') + '</span></div>';
   (x.props || []).forEach((p) => { xtra += '<div><span>' + esc(p[0]) + '</span><span class="o num">' + esc(p[1] || '') + '</span></div>'; });
@@ -1469,7 +1473,7 @@ function card(k, cat, x, withSport) {
   return '<details class="pk ' + (th.cls || '') + ' ' + (x.res || '') + '"' + style + '>' +
     (photo ? '<div class="ph" style="background-image:url(\'' + photo + '\')"></div>' : '') + '<div class="sh"></div>' +
     '<summary>' + badge +
-      '<div class="mid"><div class="l1">' + (withSport ? '<span class="sp-tag">' + k + '</span>' : '') + esc(l1s || l1) + '</div>' + (!isGame && k !== 'UFC' && /^[A-Z]{2,4}$/.test(x.team || '') && !/\s(@|at|vs)\s|-/.test(x.name || '') ? '<div class="l2 hp"><span class="nm">' + esc(l2) + '</span> <span class="tm">(' + esc(x.team) + ')</span>' : '<div class="l2">' + esc(l2)) + (false && !isGame && k !== 'UFC' && /^[A-Z]{2,4}$/.test(x.team || '') && !/\s(@|at|vs)\s|-/.test(x.name || '') ? ' <span class="tm">(' + esc(x.team) + ')</span>' : '') + '</div>' + (l3 ? '<div class="l3">' + esc(l3) + '</div>' : '') + '</div>' +
+      '<div class="mid"><div class="l1">' + (withSport ? '<span class="sp-tag">' + k + '</span>' : '') + esc(l1s || l1) + '</div>' + (!isGame && k !== 'UFC' && /^[A-Z]{2,4}$/.test(x.team || '') && !/\s(@|at|vs)\s|-/.test(x.name || '') ? '<div class="l2 hp"><span class="nm">' + esc(l2) + '</span> <span class="tm">(' + esc(x.team) + ')</span>' : '<div class="l2">' + esc(l2)) + (false && !isGame && k !== 'UFC' && /^[A-Z]{2,4}$/.test(x.team || '') && !/\s(@|at|vs)\s|-/.test(x.name || '') ? ' <span class="tm">(' + esc(x.team) + ')</span>' : '') + '</div>' + (l3 ? '<div class="l3">' + esc(l3) + '</div>' : '') + l4 + '</div>' +
       '<div class="odds num">' + esc(oddsTxt) + '<small>' + esc(oddsSub) + '</small></div>' +
       (stampTxt ? '<div class="stamp">' + stampTxt + '</div>' : '') +
       '<div class="meter" aria-label="Confidence ' + n + ' of 100"><i style="width:' + Math.max(3, Math.min(100, n)) + '%"></i></div>' +
