@@ -976,7 +976,11 @@ def late_list(now, st, ignore_done=False):
         aid = f'{sport}-{key}'
         if now >= due and last.get(sport, datetime.datetime(2000, 1, 1)) < need and aid not in done: out.append((aid, f'{sport}: {what}'))
     if now >= at(13, 30) and has_games('hockey/nhl', ymd): chk('NHL', 'final-' + ymd, at(13, 30), at(0), "today's picks usually post by 12:45 PM and nothing is up yet")
-    if now >= at(17, 15) and has_games('basketball/nba', ymd): chk('NBA', 'final-' + ymd, at(17, 15), at(16), "the 4:30 PM final hasn't posted")
+    if now >= at(17, 15) and has_games('basketball/nba', ymd):
+        # A Final post earlier today (e.g. Sunday early tips, posted 10:35 AM) counts; only alarm when today's Final is missing.
+        try: nba_final = (load()[2]['sports'].get('NBA', {}).get('status') or [''])[0] == 'Final' and last.get('NBA', datetime.datetime(2000, 1, 1)) >= at(0)
+        except Exception: nba_final = False
+        if not nba_final: chk('NBA', 'final-' + ymd, at(17, 15), at(16), "the 4:30 PM final hasn't posted")
     for d, due, need, what in [(2, at(13, 30), at(0), "the Wednesday early look hasn't posted"), (3, at(16, 45), at(15), "the Thursday night final hasn't posted"),
                                (6, at(12, 10), at(11), "the Sunday 11:45 AM final hasn't posted"), (6, at(15, 15), at(14, 30), "the Sunday late-games final hasn't posted"),
                                (0, at(16, 45), at(15), "the Monday night final hasn't posted")]:
