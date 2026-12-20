@@ -336,7 +336,7 @@ def grade_item(sport, evs, it, cat):
     # Tyler Dec 17: every posted pick stands - chat cancel conditions ("cancel if X doesn't start") no longer void picks
     A, H = [t for t in ev['teams'] if not t['home']][0], [t for t in ev['teams'] if t['home']][0]
     tot = A['score'] + H['score']
-    sc = f"{max(A, H, key=lambda t: t['score'])['name']} {max(A['score'], H['score'])}, {min(A, H, key=lambda t: t['score'])['name']} {min(A['score'], H['score'])}" + (' (OT)' if ev['ot'] and sport == 'NHL' else '')
+    sc = (f"{A['name']} {A['score']}, {H['name']} {H['score']} (Tie)" if A['score'] == H['score'] else None) or f"{max(A, H, key=lambda t: t['score'])['name']} {max(A['score'], H['score'])}, {min(A, H, key=lambda t: t['score'])['name']} {min(A['score'], H['score'])}" + (' (OT)' if ev['ot'] and sport == 'NHL' else '')
     mk = it.get('mk') or it.get('pick') or ''
     low = mk.lower()
     # ---- team / game markets ----
@@ -361,7 +361,7 @@ def grade_item(sport, evs, it, cat):
         if reg:   # Tyler Dec 17: regulation winner = must win in the first 60 minutes; OT or shootout = loss
             return ('W' if diff > 0 and not ev['ot'] else 'L'), sc + (' · went to OT' if ev['ot'] else '')
         if re.search(r'\b(ml|moneyline)\b', low) or not m:
-            return ('W' if diff > 0 else 'L'), sc
+            return ('P' if diff == 0 else 'W' if diff > 0 else 'L'), sc + (' · Push' if diff == 0 else '')   # 2-way ML tie = refunded (Dec 20)
         sp = float(m.group(1)); v = diff + sp
         return ('P' if v == 0 else 'W' if v > 0 else 'L'), sc
     # ---- player markets ----
