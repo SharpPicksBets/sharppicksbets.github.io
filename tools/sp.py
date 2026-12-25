@@ -342,8 +342,8 @@ def grade_item(sport, evs, it, cat):
     # ---- team / game markets ----
     nm_ = it.get('name', '') or ''
     two_teams = bool(re.search(r'\S\s*[-–]\s*\S', nm_)) and all(which_team(ev, x) for x in re.split(r'\s*[-–]\s*', nm_, maxsplit=1))   # 'Navy-Army' = game total, not a player
-    if two_teams or cat['k'] == 'g' or it.get('name') in (None, '') or re.search(r'@| at | vs ', it.get('name', '')) or 'team total' in low or re.match(r'^[a-z .]+ (over|under) \d', low) and not find_player(box(sport, ev['id']), it.get('name', ''))[0]:
-        if 'team total' in low or ('points' in low and ('over' in low or 'under' in low) and cat['label'].startswith('Top 3 Team')) or cat['label'].startswith('Top 3 Team'):
+    if two_teams or cat['k'] == 'g' or it.get('name') in (None, '') or re.search(r'@| at | vs ', it.get('name', '')) or 'team total' in low or 'team point' in low or cat['label'].startswith('Top 3 Team') or re.match(r'^[a-z .]+ (over|under) \d', low) and not find_player(box(sport, ev['id']), it.get('name', ''))[0]:
+        if 'team total' in low or 'team point' in low or ('points' in low and ('over' in low or 'under' in low) and cat['label'].startswith('Top 3 Team')) or cat['label'].startswith('Top 3 Team'):
             t = which_team(ev, it.get('name', '') + ' ' + mk) or which_team(ev, it.get('name', ''))
             side, ln = line_of(mk)
             if not t or side is None: return None, 'team total unclear'
@@ -398,7 +398,9 @@ def grade_item(sport, evs, it, cat):
             need = int(re.search(r'(\d+)\+', mk).group(1)) if re.search(r'(\d+)\+', mk) else ln
             return (('W' if v >= need else 'L') if side is None else ou_res(side, ln, v)), f'{int(v)} Pass TD'
         for word, key, lab in (('receiving yard', 'receiving:receivingYards', 'Rec Yds'), ('rushing yard', 'rushing:rushingYards', 'Rush Yds'),
-                               ('passing yard', 'passing:passingYards', 'Pass Yds'), ('reception', 'receiving:receptions', 'Rec')):
+                               ('passing yard', 'passing:passingYards', 'Pass Yds'), ('rec yd', 'receiving:receivingYards', 'Rec Yds'),
+                               ('rush yd', 'rushing:rushingYards', 'Rush Yds'), ('pass yd', 'passing:passingYards', 'Pass Yds'),
+                               ('reception', 'receiving:receptions', 'Rec')):
             if word in low:
                 v = num(rec.get(key)); return ou_res(side, ln, v), f'{int(v or 0)} {lab}'
     return None, 'market not recognised: ' + mk
