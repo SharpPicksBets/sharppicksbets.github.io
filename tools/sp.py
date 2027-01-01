@@ -894,6 +894,12 @@ def cmd_odds(dry=False):
     key = open(keyf).read().strip()
     h, m, d = load(); filled = 0; left = None
     st = json.load(open(STATE))
+    if int(st.get('odds_left', 500)) < 60:   # Jan 1 fix: credits reset monthly; re-read the real count from the free /sports call
+        try:
+            r = subprocess.run(['curl', '-s', '-D', '-', '-o', '/dev/null', '--max-time', '25', f'https://api.the-odds-api.com/v4/sports?apiKey={key}'], capture_output=True, text=True)
+            mm = re.search(r'x-requests-remaining:\s*(\d+)', r.stdout, re.I)
+            if mm: st['odds_left'] = mm.group(1); json.dump(st, open(STATE, 'w'), indent=1)
+        except Exception: pass
     if int(st.get('odds_left', 500)) < 60: print('odds API nearly out of free credits this month (' + str(st.get('odds_left')) + ' left); skipped'); return
     for sport, osk in ODDS_SPORT.items():
         S = d['sports'].get(sport)
